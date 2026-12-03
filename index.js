@@ -3551,9 +3551,9 @@ export function apply(ctx, config) {
           .map((plugin) => {
             const override = state.overrides[plugin.path] || { market: 'none', note: '', target: '', pinned: false }
             const npm = state.npm[plugin.name] || null
-            // 默认归类：private 或没有仓库的是本地自用，其余的按「要上架」看
+            // 默认归类：private 或没有仓库的是本地自用，其余按「要上架」看；工坊自己也可以上架
             const self = resolve(plugin.path) === resolve(HERE)
-            const target = self ? 'local' : (override.target || (plugin.private || !plugin.repo ? 'local' : 'publish'))
+            const target = override.target || (plugin.private || !plugin.repo ? 'local' : 'publish')
             const listed = matchMarket(plugin, marketIndex, state.settings.githubOwner) ||
               listedFromRelease(plugin, completedReleaseFor(state.releases, plugin.path), state.settings)
             return { ...plugin, market: override.market, note: override.note, target, pinned: override.pinned, npm, listed, self }
