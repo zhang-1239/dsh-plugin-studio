@@ -230,6 +230,7 @@ window.__ModuleLoader__.load({
 .ps-banner { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:10px;
   font-size:12.5px; margin-bottom:12px; }
 .ps-banner.todo { background:#fff7e8; border:1px solid #f7d9a8; color:#93370d; }
+.ps-banner.fail { background:#fef3f2; border:1px solid #fecdca; color:#b42318; }
 .ps-banner.ok { background:#e8f7f0; border:1px solid #b7e4cf; color:#047857; }
 .ps-hint { font-size:11.5px; color:#667085; }
 .ps-doc { margin-top:6px; padding:8px 10px; background:#f8fafc; border:1px solid #e4e9f2; border-radius:8px;
@@ -691,10 +692,15 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       useEffect(() => {
         try { window.localStorage.setItem('ps.colwidths', JSON.stringify(colWidths)) } catch { /* 忽略 */ }
       }, [colWidths])
+      // 30 秒轮询一次：自动建仓、npm 版本检测、gate/PR 结果都靠这次刷新往后推进，
+      // 页面放着不动也会自动走（之前只更新时间戳、从不拉数据，等于没轮询）。
       useEffect(() => {
         const timer = setInterval(() => setTick((n) => n + 1), 30000)
         return () => clearInterval(timer)
       }, [])
+      useEffect(() => {
+        if (tick > 0 && !busy && !document.hidden) load()
+      }, [tick])
       useEffect(() => {
         if (!guide) {
           fetch(API + '/guide', { cache: 'no-store' })
@@ -1515,6 +1521,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         const current = currentOf(release)
         const role = current ? roleOf(current, release, data.credentials) : null
         const cmds = current ? commandsFor(current.id, release, plugin, data.settings) : []
+        const stepNote = current ? String((release.steps[current.id] || {}).note || '') : ''
+        const stepFailed = /失败|错误|超时|连不上|没成功|被拒/.test(stepNote)
         const timeline = timelineOf(release)
         const longest = timeline.reduce((max, row) => (!max || row.ms > max.ms ? row : max), null)
         const mergeRow = timeline.find((row) => row.id === 'merge')
@@ -1603,6 +1611,12 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('div', { className: 'ps-hint', style: { marginTop: 4 } }, current.detail),
                 h('div', { className: 'ps-hint', style: { marginTop: 4 } }, '通过标准：' + current.check),
                 ownerSwitch(current, release),
+                stepNote
+                  ? h('div', {
+                      className: 'ps-banner ' + (stepFailed ? 'fail' : 'todo'),
+                      style: { marginTop: 10, marginBottom: 0 }
+                    }, stepNote)
+                  : null,
 
                 cmds.length
                   ? h('div', { className: 'ps-cmd-head' },
@@ -1632,7 +1646,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                     )
                   : null,
 
-                current.id === 'repo' && role === 'ai' && data.credentials.github
+                current.id === 'repo' && role === 'ai' && data.credentials.github && stepFailed
                   ? h('div', { className: 'ps-row', style: { marginTop: 10 } },
                       h('button', {
                         className: 'ps-btn primary', disabled: busy,
@@ -1651,8 +1665,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                             })
                           }
                         }
-                      }, '手动建仓 / 重试（自动失败时用）'),
-                      h('span', { className: 'ps-hint' }, '平时不用点：npm 完成后会自动建仓；失败或想立刻重试时再用')
+                      }, '立即重试建仓'),
+                      h('span', { className: 'ps-hint' }, '自动建仓没成功；不点也会每 5 分钟自动重试一次')
                     )
                   : null,
 
