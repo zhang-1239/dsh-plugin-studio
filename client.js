@@ -851,7 +851,13 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           return
         }
         const res = await act('suggestSetup', { path })
-        if (res) setSuggestion(res.result)
+        if (res) {
+          const s = res.result
+          setSuggestion(s)
+          // 建议直接预填数据位置和联网：选完目录就能看到「需要」，不用再点一次「采纳建议」。
+          // 预填之后用户仍然可以改；换目录会按新目录重新判断。
+          if (s) setDraft((prev) => Object.assign({}, prev, { dataStore: s.dataStore, network: s.network }))
+        }
       }
 
       const openBrowse = async (start) => {        setBrowseOpen(true)
@@ -2185,7 +2191,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                   }, '采纳建议')
                 ),
                 h('div', { className: 'ps-p', style: { marginTop: 6 } },
-                  '数据放哪：' + suggestion.dataStore + ' · 联网：' + suggestion.network),
+                  '数据放哪：' + suggestion.dataStore + ' · 联网：' + suggestion.network + '（已按建议预填，可改）'),
                 suggestion.why.map((line, index) => h('div', { key: index, className: 'ps-hint' }, '· ' + line)),
                 suggestion.hard.length
                   ? h('div', { className: 'ps-hint', style: { marginTop: 6, color: '#b54708' } },
@@ -2215,7 +2221,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('span', { className: 'ps-field-hint', title: '有抓取就选需要，插件里默认关，设置里给开关。' }, 'ⓘ')),
               h('select', { className: 'ps-select', style: { width: '100%' }, value: draft.network, onChange: (e) => setDraft(Object.assign({}, draft, { network: e.target.value })) },
                 ['不需要', '需要（默认关）'].map((v) => h('option', { key: v, value: v }, v))),
-              h('div', { className: 'ps-hint', style: { marginTop: 2 } }, '不需要就完全不发请求')
+              h('div', { className: 'ps-hint', style: { marginTop: 2 } }, '不需要＝完全不发请求；需要＝插件里默认关，设置里给开关（上架后用户自己开）')
             ),
             h('div', { className: 'ps-field' },
               h('div', { className: 'ps-field-label' }, '4. 谁负责发布'),
