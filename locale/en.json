@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin Studio",
+    "description": "Keep a local inventory of DSH plugin folders, track npm, GitHub and marketplace status, and scaffold a new plugin package from a checklist."
+  }
+}

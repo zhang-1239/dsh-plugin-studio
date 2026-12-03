@@ -1,0 +1,59 @@
+{
+  "name": "@zhangxij/dsh-plugin-studio",
+  "version": "0.9.0",
+  "description": "本地插件清单与上架引导：分组管理本机 DSH 插件，对出市场包名、上架时间与安装量，并用一条发布任务从需求确认推到市场上架。默认不联网。",
+  "private": false,
+  "type": "module",
+  "license": "MIT",
+  "author": "zhangxij",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhang-1239/dsh-plugin-studio.git"
+  },
+  "homepage": "https://github.com/zhang-1239/dsh-plugin-studio#readme",
+  "bugs": {
+    "url": "https://github.com/zhang-1239/dsh-plugin-studio/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek",
+    "harness",
+    "plugin-manager",
+    "release"
+  ],
+  "files": [
+    "index.js",
+    "client.js",
+    "seed.js",
+    "guide.js",
+    "guide/*.md",
+    "templates/*.tpl",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/token-github.png",
+    "icon.svg",
+    "icon-512.png",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  }
+}

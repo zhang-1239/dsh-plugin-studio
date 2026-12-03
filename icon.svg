@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Plugin Studio">
+  <rect width="512" height="512" rx="96" fill="#0B1020"/>
+  <rect x="112" y="112" width="288" height="288" rx="56" fill="none" stroke="#E9E2D4" stroke-width="14"/>
+  <rect x="158" y="176" width="132" height="22" rx="11" fill="#E9E2D4"/>
+  <rect x="158" y="228" width="196" height="22" rx="11" fill="#E9E2D4" opacity="0.82"/>
+  <rect x="158" y="280" width="164" height="22" rx="11" fill="#E9E2D4" opacity="0.64"/>
+  <path d="M338 316v72M302 352h72" stroke="#6E8BFF" stroke-width="16" stroke-linecap="round"/>
+</svg>
