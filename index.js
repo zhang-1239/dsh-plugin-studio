@@ -1112,6 +1112,26 @@ async function npmPublishedVersion(name) {
   }
 }
 
+// 某个版本在 npm 上的发布时间：用来判断「包是不是打完包之后又改过代码」
+const npmTimeCache = new Map()
+async function npmVersionPublishedAt(name, version) {
+  const key = str(name) + '@' + str(version)
+  const hit = npmTimeCache.get(key)
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.value
+  try {
+    const res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(name), {
+      signal: AbortSignal.timeout(15000), headers: { accept: 'application/json' }
+    })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const json = await res.json()
+    const value = str(json?.time?.[version])
+    npmTimeCache.set(key, { at: Date.now(), value })
+    return value
+  } catch {
+    return ''
+  }
+}
+
 // npm 总下载量：每天更新一次，比市场快照新；缓存 10 分钟
 const npmTotalCache = new Map()
 async function npmTotalDownloads(name) {
@@ -3384,8 +3404,21 @@ export function apply(ctx, config) {
               try {
                 const latest = await npmPublishedVersion(npmPkg.name)
                 if (latest && latest === str(npmPkg.version)) {
-                  release.steps.npm = { status: 'done', at: now(), note: 'npm 上已有 ' + latest + '（自动）' }
-                  advanced = true
+                  // 版本对上了，但可能是「上次发布之后又改过代码」的旧包：市场会照着 npm 装上旧代码。
+                  // 用 npm 上这个版本的发布时间和目录里最新一次改动时间比：代码比包新 → 不能算完成。
+                  const publishedAt = await npmVersionPublishedAt(npmPkg.name, latest)
+                  const newest = newestFileIn(release.path)
+                  const stale = Boolean(publishedAt && newest.mtime && newest.mtime > new Date(publishedAt).getTime() + 60 * 1000)
+                  if (stale) {
+                    const note = 'npm 上已有 ' + latest + '，但那是发布前的旧包（' + newest.file + ' 比它新）；先 bump 版本再发布'
+                    if (release.steps.npm.note !== note) {
+                      release.steps.npm = { status: 'todo', at: release.steps.npm.at || '', note }
+                      advanced = true
+                    }
+                  } else {
+                    release.steps.npm = { status: 'done', at: now(), note: 'npm 上已有 ' + latest + '（自动）' }
+                    advanced = true
+                  }
                 }
               } catch { /* 查不到就下次刷新再查 */ }
             }
