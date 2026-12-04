@@ -70,10 +70,16 @@ window.__ModuleLoader__.load({
         cmd: '', note: '时间到了自动满足，不用改仓库名、不用重开 PR。'
       },
       {
-        title: '提市场 PR → 等 gate', owner: 'ai',
-        what: '我从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml，然后开 PR；gate 由市场自动跑。',
+        title: '提市场 PR', owner: 'ai',
+        what: '我从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml，然后开 PR。',
         cmd: 'gh pr create --repo awesome-dsh-plugin/awesome-dsh-plugin \\\n  --title "Add <repo>" --body "..."',
-        note: 'gate 通过前不要动分支。'
+        note: '只加一个文件；PR 建好这一步就完成了。'
+      },
+      {
+        title: '等 gate', owner: 'wait',
+        what: '市场自动跑 Submission gate，通常 5–15 分钟；页面每 30 秒自动查一次，绿了这一步自动完成。',
+        cmd: 'gh pr checks <PR 链接>',
+        note: 'gate 通过前不要动分支；红了看 PR 的检查详情。'
       },
       {
         title: '等维护者合并 PR', owner: 'wait',
@@ -400,6 +406,12 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           '# 在市场仓库里加一个文件：',
           `# data/plugins/${owner}__${repo}.yml`,
           `gh pr create --repo awesome-dsh-plugin/awesome-dsh-plugin --title "Add ${repo}" --body "See data/plugins/${owner}__${repo}.yml"`
+        ]
+      }
+      if (stepId === 'gate') {
+        return [
+          '# gate 由市场自动跑，不用手动触发；看结果：',
+          `gh pr checks ${release.prUrl || '<PR 链接>'}`
         ]
       }
       return []
@@ -1049,7 +1061,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const MARKET_BUILD_URL = 'https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/actions/workflows/build-site.yml'
       const MARKET_PRS_URL = 'https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pulls?q=is%3Apr+is%3Aopen'
       const mergeProgress = (release) => h('div', { style: { marginTop: 8 } },
-        h('div', { className: 'ps-hint' }, '维护者合并可能排队；合并完还要等目录重建（第 9 步）。着急可以点下面看：'),
+        h('div', { className: 'ps-hint' }, '维护者合并可能排队；合并完还要等目录重建（第 10 步）。着急可以点下面看：'),
         h('div', { className: 'ps-row', style: { marginTop: 4 } },
           release.prUrl
             ? h('a', { className: 'ps-link', href: release.prUrl, target: '_blank', rel: 'noreferrer' }, '你的 PR')
@@ -1167,7 +1179,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                         '市场包名 ' + listed.npm + (mismatch ? '' : '（与本地一致）'))
                     : null,
                   listed?.synthetic
-                    ? h('div', { className: 'ps-hint', title: '市场目录还是旧快照，没对上这条；任务记录里第 9 步已完成（市场页能用 npm 安装）。点「重拉市场目录」拿到市场快照里的数字后会自动替换。' },
+                    ? h('div', { className: 'ps-hint', title: '市场目录还是旧快照，没对上这条；任务记录里第 10 步已完成（市场页能用 npm 安装）。点「重拉市场目录」拿到市场快照里的数字后会自动替换。' },
                         '市场快照里还没这条 · 按已归档任务判断已上架')
                     : null
                 ),
@@ -1422,7 +1434,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         h('p', { className: 'ps-note' },
           `市场数据：${data.market.count ? data.market.count + ' 条，更新于 ' + fmt(data.market.updatedAt) : '还没拉取过'}；` +
           `发布状态与安装量：${data.stats?.updatedAt ? '查于 ' + fmt(data.stats.updatedAt) : '还没查过'}。` +
-          '「已上架」先按市场目录对；市场快照旧、目录里还没收录的，用已归档任务兜底（第 9 步过了 = 市场页能用 npm 安装）。' +
+          '「已上架」先按市场目录对；市场快照旧、目录里还没收录的，用已归档任务兜底（第 10 步过了 = 市场页能用 npm 安装）。' +
           '安装量 / 日增 / npm / GitHub 发布状态点表格里的 ⟳ 刷新；市场目录靠右上角「更新市场数据」，日增只补缺的那一天，历史存在本机 downloads.json。')
       )
 
@@ -1699,6 +1711,19 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                     )
                   : null,
 
+                current.id === 'gate'
+                  ? h('div', { className: 'ps-card ps-pad', style: { marginTop: 10, background: '#f8fafc' } },
+                      h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '等市场的 Submission gate'),
+                      h('div', { className: 'ps-hint' }, 'gate 由市场自动跑，页面每 30 秒自动查一次；绿了这一步会自动完成，不用点「标记完成」。'),
+                      release.prUrl
+                        ? h('a', { className: 'ps-link', href: release.prUrl, target: '_blank', rel: 'noreferrer', style: { display: 'inline-block', marginTop: 6 } }, '打开 PR 看 gate 结果')
+                        : null,
+                      release.steps.gate && release.steps.gate.note
+                        ? h('div', { className: 'ps-hint', style: { marginTop: 6 } }, release.steps.gate.note)
+                        : null
+                    )
+                  : null,
+
                 current.id === 'wait' && release.waitUntil
                   ? h('div', { className: 'ps-count', style: { marginTop: 10 } },
                       (hoursLeft(release.waitUntil) > 0
@@ -1824,7 +1849,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('div', { className: 'ps-row', style: { marginBottom: 6 } },
                   h('div', { style: { fontWeight: 600 } }, '时间线'),
                   h('div', { className: 'ps-hint', style: { marginLeft: 'auto' } },
-                    '建任务 → 九步完成：' + fmtDur(timeline.reduce((sum, row) => sum + row.ms, 0)))
+                    '建任务 → 十步完成：' + fmtDur(timeline.reduce((sum, row) => sum + row.ms, 0)))
                 ),
                 timeline.map((row) => h('div', { key: row.id, className: 'ps-row', style: { padding: '3px 0', alignItems: 'baseline' } },
                   h('span', {
@@ -1840,7 +1865,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 )),
                 h('div', { className: 'ps-hint', style: { marginTop: 6 } },
                   '第 8 步（等维护者合并）：' + (mergeRow ? fmtDur(mergeRow.ms) : '—') +
-                  ' · 第 9 步（等目录重建）：' + (rebuildRow ? fmtDur(rebuildRow.ms) : '—') +
+                  ' · 第 10 步（等目录重建）：' + (rebuildRow ? fmtDur(rebuildRow.ms) : '—') +
                   '。等待类步骤包含排队时间。')
               )
             : null,
@@ -2718,7 +2743,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             h('div', { className: 'ps-head-actions' },
               h('button', {
                 className: 'ps-btn' + (showArchived ? ' primary' : ''),
-                title: '显示 / 隐藏已归档任务（九步完成后自动归档）',
+                title: '显示 / 隐藏已归档任务（十步完成后自动归档）',
                 onClick: () => setShowArchived(!showArchived)
               }, '已归档 ' + releases.filter((row) => row.archived).length),
               h('button', {

@@ -4,7 +4,7 @@
  * 做四件事：
  *   1. 扫描你指定的目录，认出哪些是真插件（有 cordis.patch.yml 或 dsh.bundle.patch）
  *   2. 对照当前 profile，标出「本机装没装、是 link 还是 registry」
- *   3. 存每行的手工状态（市场上架阶段、备注）与九步进度
+ *   3. 存每行的手工状态（市场上架阶段、备注）与十步进度
  *   4. 按模板生成一个新插件的骨架，写到你指定的输出目录
  *
  * 默认不联网：只有你在设置里打开开关，「检查 npm 版本」才会访问 registry。
@@ -56,7 +56,7 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v, fallback = '') => (typeof v === 'string' ? v : fallback)
 const now = () => new Date().toISOString()
 
-const RELEASE_STEP_IDS = ['need', 'code', 'local', 'npm', 'repo', 'wait', 'pr', 'merge', 'rebuild']
+const RELEASE_STEP_IDS = ['need', 'code', 'local', 'npm', 'repo', 'wait', 'pr', 'gate', 'merge', 'rebuild']
 const RELEASE_STATUS = ['todo', 'doing', 'done', 'blocked']
 const TARGETS = ['publish', 'local']
 // 只有「确认需求」和「本地验收」必须用户做；其余可随时切成 AI 或用户
@@ -81,6 +81,18 @@ function normalizeRelease(raw) {
     for (const [stepId, owner] of Object.entries(raw.owners)) {
       if (OWNER_SWITCHABLE.has(stepId) && RELEASE_OWNERS.includes(str(owner))) owners[stepId] = str(owner)
     }
+  }
+  // 旧版把「提市场 PR」和「等 gate」放在同一步；拆开后按 PR 是否已建、gate 是否已过迁移
+  if (!isObject(raw.steps?.gate)) {
+    const prDone = steps.pr.status === 'done'
+    const prStarted = prDone || Boolean(str(raw.prUrl))
+    const gatePassed = prDone && (/gate: success/i.test(steps.pr.note) || steps.merge.status === 'done' || steps.rebuild.status === 'done')
+    if (prStarted && !prDone) {
+      steps.pr = { status: 'done', at: steps.pr.at || now(), note: 'PR 已创建：' + str(raw.prUrl) }
+    }
+    steps.gate = gatePassed
+      ? { status: 'done', at: steps.pr.at, note: '旧任务：PR 完成时 gate 已通过' }
+      : { status: 'todo', at: '', note: '' }
   }
   // 旧版把「合并」和「目录重建」放在同一步；拆开后，已合并的旧任务视为重建也完成
   if (!isObject(raw.steps?.rebuild) && steps.merge.status === 'done') {
@@ -828,7 +840,7 @@ function matchMarket(plugin, index, owner) {
   return list.find((entry) => entry.owner.toLowerCase() === owner.toLowerCase()) || null
 }
 
-// 已归档的任务 = 九步全完成；第 9 步「等市场目录重建」是通过市场页能用 npm 安装才标完成的。
+// 已归档的任务 = 十步全完成；第 10 步「等市场目录重建」是通过市场页能用 npm 安装才标完成的。
 // 市场快照可能是旧的（目录每天重建一次，拉一次要几分钟），这时候用任务记录兜底，
 // 别把已经上线的插件放进「要上架」。
 const MARKET_PAGE_BASE = 'https://awesome-dsh-plugin.com/p/'
@@ -3469,7 +3481,7 @@ export function apply(ctx, config) {
             release.steps.wait = { status: 'done', at: now(), note: '24 小时已满（自动）' }
             advanced = true
           }
-          // PR 已提交（或已用 compare 链接建好 PR）：自动找到 PR 链接，gate 绿了把第 7 步标完成
+          // 第 7 步：PR 已提交（或已用 compare 链接建好 PR）：自动找到 PR 链接就标完成
           if (release.steps.pr.status !== 'done' && gateToken && release.steps.wait.status === 'done') {
             if (!release.prUrl) {
               const livePkgForPr = readJsonFile(join(release.path, 'package.json'))
@@ -3489,23 +3501,35 @@ export function apply(ctx, config) {
               }
             }
             if (release.prUrl) {
-              try {
-                const gate = await checkSubmissionGate(gateToken, release.prUrl)
-                if (gate && gate.status === 'completed') {
-                  if (gate.conclusion === 'success') {
-                    release.steps.pr = { status: 'done', at: now(), note: 'Submission gate: success（自动）' }
-                    advanced = true
-                  } else if (release.steps.pr.note !== 'Submission gate: ' + gate.conclusion) {
-                    release.steps.pr = Object.assign({}, release.steps.pr, {
-                      note: 'Submission gate: ' + gate.conclusion + '（看 PR 检查详情）'
-                    })
+              release.steps.pr = { status: 'done', at: now(), note: 'PR 已创建：' + release.prUrl }
+              advanced = true
+            }
+          }
+          // 第 8 步：等 gate：PR 有了就查检查结果；绿了自动完成，没绿就把当前状态写进备注
+          if (release.steps.pr.status === 'done' && release.steps.gate.status !== 'done' && release.prUrl && gateToken) {
+            try {
+              const gate = await checkSubmissionGate(gateToken, release.prUrl)
+              if (gate && gate.status === 'completed') {
+                if (gate.conclusion === 'success') {
+                  release.steps.gate = { status: 'done', at: now(), note: 'Submission gate: success（自动）' }
+                  advanced = true
+                } else {
+                  const note = 'Submission gate: ' + gate.conclusion + '（看 PR 检查详情）'
+                  if (release.steps.gate.note !== note) {
+                    release.steps.gate = { status: 'doing', at: release.steps.gate.at || now(), note }
                     advanced = true
                   }
                 }
-              } catch { /* 网络失败就下次刷新再查 */ }
-            }
+              } else if (gate && gate.status) {
+                const note = 'Submission gate: ' + gate.status + '（每 30 秒自动查一次）'
+                if (release.steps.gate.note !== note) {
+                  release.steps.gate = { status: 'doing', at: release.steps.gate.at || now(), note }
+                  advanced = true
+                }
+              }
+            } catch { /* 网络失败就下次刷新再查 */ }
           }
-          // 第 8 步：PR 合并了自动完成；第 9 步：市场页安装命令变成 npm 自动完成
+          // 第 9 步：PR 合并了自动完成；第 10 步：市场页安装命令变成 npm 自动完成
           if (release.steps.merge.status !== 'done' && release.prUrl && gateToken) {
             const num = String(release.prUrl).match(/\/pull\/(\d+)/)
             if (num) {
@@ -3513,6 +3537,10 @@ export function apply(ctx, config) {
                 const pr = await githubCall(gateToken, `/repos/${MARKET_UPSTREAM}/pulls/${num[1]}`)
                 if (pr?.merged_at) {
                   release.steps.merge = { status: 'done', at: now(), note: 'PR 已合并（自动）' }
+                  // 合并本身就说明 gate 过了；旧 PR 的检查结果可能已经取不到，别让任务卡在 gate
+                  if (release.steps.gate.status !== 'done') {
+                    release.steps.gate = { status: 'done', at: now(), note: 'PR 已合并，视为 gate 通过' }
+                  }
                   advanced = true
                 }
               } catch { /* 网络失败就下次刷新再查 */ }
@@ -3534,7 +3562,7 @@ export function apply(ctx, config) {
             release.version = str(livePkg.version, release.version)
             advanced = true
           }
-          // 九步全完成 → 自动归档（恢复过的任务不会再次自动归档）
+          // 十步全完成 → 自动归档（恢复过的任务不会再次自动归档）
           const allDone = RELEASE_STEP_IDS.every((stepId) => release.steps[stepId]?.status === 'done')
           if (allDone && !release.archived && !release.archivedAt) {
             release.archived = true

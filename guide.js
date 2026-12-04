@@ -1,7 +1,7 @@
 /**
- * 内容层：口语版 / 机器版说明、发布任务的九步定义、异常分支、硬性要求。
+ * 内容层：口语版 / 机器版说明、发布任务的十步定义、异常分支、硬性要求。
  *
- * 九步里每一步都标了「谁来做」：
+ * 十步里每一步都标了「谁来做」：
  *   you       —— 只能你决定或你动手
  *   me        —— 插件/我能准备或执行
  *   publisher —— 取决于创建任务时选的发布方式
@@ -40,7 +40,7 @@ export const releaseSteps = [
     id: 'local',
     title: '本地验收',
     owner: 'user',
-    detail: '装进 profile，把主要操作走一遍，重启后数据还在。如果包名改过、profile 里还是旧名（remove 旧名 / add file:<目录>），先同步再重启，否则面板打不开；没改名不用管。这是九步里唯一要动 profile 的一步：标完成后（第 4 步起）就不再占用 profile，可以同时开下一个插件的发布任务。',
+    detail: '装进 profile，把主要操作走一遍，重启后数据还在。如果包名改过、profile 里还是旧名（remove 旧名 / add file:<目录>），先同步再重启，否则面板打不开；没改名不用管。这是十步里唯一要动 profile 的一步：标完成后（第 4 步起）就不再占用 profile，可以同时开下一个插件的发布任务。',
     check: '面板能开、主流程能跑、state.json 落盘。'
   },
   {
@@ -67,10 +67,17 @@ export const releaseSteps = [
   },
   {
     id: 'pr',
-    title: '提市场 PR → 等 gate',
+    title: '提市场 PR',
     owner: 'ai',
-    detail: '从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml；描述必须属实。Submission gate 通常 5–15 分钟出结果，Actions 排队时可能更久；绿了之后工坊刷新时会自动把这一步标完成。前提是 GitHub token 建的时候就勾了 Pull requests: Read and write —— 缺这一项工坊只能把分支推上去，再给你一个 compare 链接让你手动点 Create pull request。',
-    check: 'PR 里只有自己的一个文件，Submission gate: success（仓库 Topics 已含 dsh-plugin）。'
+    detail: '从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml；描述必须属实。前提是 GitHub token 建的时候就勾了 Pull requests: Read and write —— 缺这一项工坊只能把分支推上去，再给你一个 compare 链接让你手动点 Create pull request。',
+    check: 'PR 已创建，且 PR 里只有自己的一个文件。'
+  },
+  {
+    id: 'gate',
+    title: '等 gate',
+    owner: 'wait',
+    detail: 'Submission gate 由市场自动跑，通常 5–15 分钟出结果，Actions 排队时可能更久。页面每 30 秒自动查一次，绿了这一步自动完成；没绿或排队中会在这里写明当前状态。',
+    check: 'PR 的 Submission gate: success（仓库 Topics 已含 dsh-plugin）。'
   },
   {
     id: 'merge',
