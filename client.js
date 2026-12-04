@@ -984,14 +984,14 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             '页面里 Repository access 选 All repositories（这个 URL 预填不了仓库范围，要手动点一下）',
             'Resource owner 确认是 ' + (String(data.settings.githubOwner || '').trim() || '你的账号'),
             '点 Generate token，复制 github_pat_ 开头的那串（只显示一次）',
-            '⚠ fine-grained token 能建仓、推分支，但 GitHub 不允许它给别人的公开仓库开 PR（会 403）：提 PR 那步只能给你 compare 链接手动点。想连 PR 也全自动，用 classic token（打开下一条链接，勾 repo）'
+            '⚠ fine-grained token 能建仓、推分支，但 GitHub 不允许它给别人的公开仓库开 PR（会 403）：提 PR 那步只能给你 compare 链接手动点。想连 PR 也全自动，用 classic token（打开下一条链接，勾 repo + workflow）'
           ]
       const tokenGuide = (slot) => h('div', { style: { marginTop: 3 } },
         h('div', { className: 'ps-row' },
           h('a', { className: 'ps-link', href: tokenPageUrl(slot), target: '_blank', rel: 'noreferrer' },
             slot === 'npm' ? '打开 npm token 页面' : '打开 GitHub token 页面'),
           slot === 'github'
-            ? h('a', { className: 'ps-link', href: 'https://github.com/settings/tokens/new?scopes=repo&description=dsh-plugin-studio', target: '_blank', rel: 'noreferrer' }, 'classic token（要全自动开 PR）')
+            ? h('a', { className: 'ps-link', href: 'https://github.com/settings/tokens/new?scopes=repo,workflow&description=dsh-plugin-studio', target: '_blank', rel: 'noreferrer' }, 'classic token（要全自动开 PR）')
             : null,
           h('button', {
             className: 'ps-linkbtn',
