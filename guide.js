@@ -102,7 +102,7 @@ export const pitfalls = [
   { sign: 'gate 一栏是 —', verdict: '分支与 main 冲突', action: '自己修不了，留言请维护者 rebase' },
   { sign: 'check 红', verdict: 'READMEs match / awesome-lint / stale fork', action: 'READMEs 归维护者；lint 和 fork 过期归你' },
   { sign: 'npm publish 403', verdict: '账号开了 2FA', action: 'Granular token + Bypass 2FA，或 --otp=六位码' },
-  { sign: '提 PR 只给了 compare 链接', verdict: 'GitHub token 缺 Pull requests: Read and write', action: '重新生成 token 时把这四项都勾上：Contents / Administration / Pull requests / Workflows' },
+  { sign: '提 PR 只给了 compare 链接', verdict: 'GitHub token 不能给上游开 PR（fine-grained 的固有限制）', action: '能建仓推分支就说明 token 没问题；要全自动开 PR 换 classic token（勾 repo），否则点 compare 链接手动创建' },
   { sign: 'npm publish 返回 202', verdict: '异步入库', action: '等 2–15 分钟轮询 npm view，不要重发' },
   { sign: 'npm 页面图片全裂', verdict: '相对路径指向 raw.githubusercontent', action: '改 unpkg 或 GitHub 附件地址' },
   { sign: '目录里 npm: null', verdict: '探测没跑到 / repository 不匹配', action: '等一轮每日构建；仍空就核对 repository 后发补丁版本' },

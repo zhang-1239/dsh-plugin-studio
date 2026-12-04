@@ -980,15 +980,19 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           ]
         : [
             '点上面的链接：名称、描述、90 天有效期和四个权限已经预填好',
-            '确认这四个权限都是 Read and write（少一个都会卡住后面的步骤）：Contents、Administration（建仓用）、Pull requests（提市场 PR 用，缺了工坊就开不了 PR，只能给你链接手动点）、Workflows',
+            '确认这四个权限都是 Read and write（少一个都会卡住后面的步骤）：Contents、Administration（建仓用）、Pull requests、Workflows',
             '页面里 Repository access 选 All repositories（这个 URL 预填不了仓库范围，要手动点一下）',
             'Resource owner 确认是 ' + (String(data.settings.githubOwner || '').trim() || '你的账号'),
-            '点 Generate token，复制 github_pat_ 开头的那串（只显示一次）'
+            '点 Generate token，复制 github_pat_ 开头的那串（只显示一次）',
+            '⚠ fine-grained token 能建仓、推分支，但 GitHub 不允许它给别人的公开仓库开 PR（会 403）：提 PR 那步只能给你 compare 链接手动点。想连 PR 也全自动，用 classic token（打开下一条链接，勾 repo）'
           ]
       const tokenGuide = (slot) => h('div', { style: { marginTop: 3 } },
         h('div', { className: 'ps-row' },
           h('a', { className: 'ps-link', href: tokenPageUrl(slot), target: '_blank', rel: 'noreferrer' },
             slot === 'npm' ? '打开 npm token 页面' : '打开 GitHub token 页面'),
+          slot === 'github'
+            ? h('a', { className: 'ps-link', href: 'https://github.com/settings/tokens/new?scopes=repo&description=dsh-plugin-studio', target: '_blank', rel: 'noreferrer' }, 'classic token（要全自动开 PR）')
+            : null,
           h('button', {
             className: 'ps-linkbtn',
             onClick: () => setTokenHelp(tokenHelp === slot ? '' : slot)
@@ -1695,8 +1699,10 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                               url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
                               text: res.result.ok
                                 ? (res.result.manual
-                                    ? '分支和文件已经推好（' + res.result.branch + '），但 GitHub token 没有 pull_requests 写权限，不能自动开 PR。\n\n打开这个链接，点「Create pull request」：\n' + res.result.compareUrl +
-                                      '\n（想全自动：给 token 加 Pull requests: Read and write 再点一次）'
+                                    ? (res.result.hint
+                                        ? res.result.hint + '\n\n打开这个链接，点「Create pull request」：\n' + res.result.compareUrl
+                                        : '分支和文件已经推好（' + res.result.branch + '），但 GitHub token 不能自动开 PR。\n\n打开这个链接，点「Create pull request」：\n' + res.result.compareUrl +
+                                          '\n（想全自动：给 token 加 Pull requests: Read and write 再点一次）')
                                     : 'PR #' + res.result.number + (res.result.existing ? '（已存在，文件已更新）' : '') +
                                       '\n' + res.result.prUrl +
                                       '\n分支 ' + res.result.branch +
@@ -2434,7 +2440,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           },
           h('div', { className: 'ps-row', style: { marginBottom: 8 } },
             Badge({ text: runResult.ok ? '成功' : '失败', color: runResult.ok ? '#047857' : '#b42318' }),
-            h('span', { className: 'ps-hint' }, '成功的话，下一步记得把这一步标记完成')
+            h('span', { className: 'ps-hint' }, runResult.ok ? '成功的话，下一步记得把这一步标记完成' : '看下面的原因，修好后点同一步的按钮重试')
           ),
           runResult.url
             ? h('div', { className: 'ps-row', style: { marginBottom: 8 } },

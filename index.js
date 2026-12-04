@@ -1079,11 +1079,15 @@ async function openMarketPR({ token, owner, repo, entryPath, entry, title, body 
       // fine-grained token 没有 pull_requests:write 时，分支和文件已经推好，给一个预填好的 compare 链接
       if (error.status === 403) {
         const query = '?expand=1&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body)
+        const fineGrained = String(token).startsWith('github_pat_')
         return {
           manual: true,
           compareUrl: `https://github.com/${upOwner}/${upRepo}/compare/main...${owner}:${branch}${query}`,
           html_url: '',
-          number: 0
+          number: 0,
+          hint: fineGrained
+            ? '你用的是 fine-grained token：建仓、推分支都没问题，但 GitHub 不允许这类 token 给「别人的公开仓库」开 PR（你对上游只有读权限），所以这里一定 403。两个办法：① 现在点下面的链接，在 GitHub 页面点一次 Create pull request；② 想以后全自动，换一个 classic token（Settings → Developer settings → Tokens (classic)，勾 repo）存进设置。'
+            : ''
         }
       }
       throw error
