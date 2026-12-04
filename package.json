@@ -1,6 +1,6 @@
 {
   "name": "@zhangxij/dsh-plugin-studio",
-  "version": "0.10.9",
+  "version": "0.10.10",
   "description": "本地插件清单与上架引导：分组管理本机 DSH 插件，对出市场包名、上架时间与安装量，并用一条发布任务从需求确认推到市场上架。默认不联网。",
   "private": false,
   "type": "module",
@@ -32,6 +32,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs/token-github.png",
+    "docs/token-github-classic.png",
     "icon.svg",
     "icon-512.png",
     "README.md",

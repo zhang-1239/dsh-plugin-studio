@@ -1013,7 +1013,14 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                       style: { width: '100%', maxWidth: 520, border: '1px solid #e4e9f2', borderRadius: 8, display: 'block' }
                     }),
                     h('div', { className: 'ps-hint', style: { marginTop: 4 } },
-                      '照着这张图核对：Repository access 选 All repositories；Administration / Contents / Pull requests / Workflows 都是 Read and write。'))
+                      'fine-grained：Repository access 选 All repositories；Administration / Contents / Pull requests / Workflows 都是 Read and write。'),
+                    h('img', {
+                      src: API + '/asset/token-github-classic.png',
+                      alt: 'classic token 截图',
+                      style: { width: '100%', maxWidth: 520, border: '1px solid #e4e9f2', borderRadius: 8, display: 'block', marginTop: 8 }
+                    }),
+                    h('div', { className: 'ps-hint', style: { marginTop: 4 } },
+                      'classic：勾 repo + workflow（要全自动开上游 PR 就用这个，fine-grained 开不了别人的公开仓库）。'))
                 : null
             )
           : null
