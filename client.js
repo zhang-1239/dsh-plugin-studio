@@ -1690,8 +1690,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                           const res = await act('pullMarketPR', { id: release.id })
                           if (res && res.result) {
                             setRunResult({
-                              title: '市场 PR 结果',
-                              ok: res.result.ok,
+                              title: res.result.manual ? '分支已推好，PR 还没建' : '市场 PR 结果',
+                              ok: res.result.ok && res.result.manual !== true,
                               url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
                               text: res.result.ok
                                 ? (res.result.manual
