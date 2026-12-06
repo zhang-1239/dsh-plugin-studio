@@ -2188,7 +2188,13 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             })
           ),
           h('div', { className: 'ps-field' },
-            h('div', { className: 'ps-field-label' }, '市场快照', h('span', { className: 'ps-field-hint' }, '联网拉不动时，下载 plugins.json 后从本地导入')),
+            h('div', { className: 'ps-field-label' }, '市场快照',
+              h('span', { className: 'ps-field-hint' }, '联网拉不动时，下载 plugins.json 后从本地导入'),
+              h('a', {
+                className: 'ps-link', style: { marginLeft: 8 },
+                href: 'https://awesome-dsh-plugin.com/plugins.json', target: '_blank', rel: 'noreferrer'
+              }, '打开下载地址（约 20 MB）')
+            ),
             h('div', { className: 'ps-row' },
               h('input', {
                 className: 'ps-input', style: { flex: 1, minWidth: 260 }, placeholder: 'D:\\path\\plugins.json',
@@ -2201,7 +2207,9 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                   if (res) showToast('已导入 ' + res.result.count + ' 条市场条目')
                 }
               }, '导入本地快照')
-            )
+            ),
+            h('div', { className: 'ps-hint', style: { marginTop: 4 } },
+              '这个站（GitHub Pages）在部分网络下不稳定：工坊里下载可能很慢、或中途断开（会自动续传，但每次都可能断）。用浏览器/下载工具下好 plugins.json 再导入最稳。')
           ),
           h('div', { style: { borderTop: '1px solid #eef1f6', margin: '16px 0 12px' } }),
           h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '发布凭据'),
@@ -2803,7 +2811,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               h('button', {
                 className: 'ps-btn', disabled: busy || marketBusy,
                 title: data.settings.network
-                  ? '拉市场目录（约 5 MB，慢网络要几分钟，后台下载；安装量等快数据请点表格里的 ⟳）'
+                  ? '拉市场目录（约 20 MB，慢网络要几分钟；后台下载，断了会自动续传）。这个站（GitHub Pages）在部分网络下不稳定、可能中途断开；反复失败就到「设置 → 市场快照」下载 plugins.json 再导入。安装量等快数据请点表格里的 ⟳。'
                   : '联网是关闭的；点一下会帮你打开设置',
                 onClick: refreshMarket
               }, marketJob && marketJob.running
