@@ -2745,6 +2745,13 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('button', { key: 'cancel', className: 'ps-btn', onClick: () => setRepublish(null) }, '取消'),
                 needBump && nextVersion
                   ? h('button', {
+                      key: 'go', className: 'ps-btn', disabled: busy || checking,
+                      title: 'npm 上已有这个版本，只把 GitHub 补到最新（npm 会被跳过）',
+                      onClick: () => runRepublish({})
+                    }, busy ? '发布中…' : '只推 GitHub（跳过 npm）')
+                  : null,
+                needBump && nextVersion
+                  ? h('button', {
                       key: 'bump', className: 'ps-btn primary', disabled: busy || checking,
                       onClick: () => runRepublish({ bump: true })
                     }, busy ? '发布中…' : '改成 ' + nextVersion + ' 并发布')
