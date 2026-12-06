@@ -1444,25 +1444,6 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               h('button', { className: 'ps-linkbtn', onClick: loadQueue }, '刷新')
             )
           : null,
-        h('div', { className: 'ps-hint', style: { margin: '-4px 0 10px' } },
-          '安装量 / npm 发布 / GitHub 发布 / 日增：点「安装量」表头旁的 ⟳ 或下面的「刷新安装量」，几秒就好' +
-          (data.stats?.updatedAt ? '（上次 ' + fmt(data.stats.updatedAt) + '）' : '（还没查过）') +
-          '。日增点行里的数字单独看趋势，只补缺的天。市场目录（约 5 MB，只决定收录状态 / 上架日期 / 分类 / 排名）一天拉一次就够，6 小时内不会重复下载；下载在后台跑，切页面不中断。' +
-          (marketJob && marketJob.running
-            ? '（正在下载：' + fmtBytes(marketJob.bytes) + (marketJob.total ? ' / ' + fmtBytes(marketJob.total) + '，' + (marketJob.percent || 0) + '%' : '') + '）'
-            : marketJob && marketJob.ok === false
-              ? '（上次下载失败：' + String(marketJob.error || '').slice(0, 40) + '）'
-              : ''),
-          h('button', {
-            className: 'ps-linkbtn', style: { marginLeft: 6 }, disabled: busy || statsLoading,
-            title: '刷新安装量 / npm / GitHub / 日增（几秒）',
-            onClick: refreshStatsOnly
-          }, statsLoading ? '刷新中…' : '刷新安装量'),
-          h('button', {
-            className: 'ps-linkbtn', style: { marginLeft: 6 }, disabled: busy || marketLoading,
-            title: '强制重新下载市场目录（约 17 MB）',
-            onClick: forceCatalog
-          }, '重拉市场目录')),
         data.insights && data.insights.total
           ? h('div', { className: 'ps-card ps-pad ps-mb' },
               h('div', { className: 'ps-row', style: { marginBottom: 4 } },
@@ -2208,6 +2189,13 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 }
               }, '导入本地快照')
             ),
+            h('div', { className: 'ps-row', style: { marginTop: 6 } },
+              h('button', {
+                className: 'ps-linkbtn', disabled: busy || marketBusy,
+                title: '强制重新下载市场目录（约 20 MB）',
+                onClick: forceCatalog
+              }, marketBusy ? '市场目录下载中…' : '立即重新下载市场目录（约 20 MB）')
+            ),
             h('div', { className: 'ps-hint', style: { marginTop: 4 } },
               '这个站（GitHub Pages）在部分网络下不稳定：工坊里下载可能很慢、或中途断开（会自动续传，但每次都可能断）。用浏览器/下载工具下好 plugins.json 再导入最稳。')
           ),
@@ -2811,7 +2799,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               h('button', {
                 className: 'ps-btn', disabled: busy || marketBusy,
                 title: data.settings.network
-                  ? '拉市场目录（约 20 MB，慢网络要几分钟；后台下载，断了会自动续传）。这个站（GitHub Pages）在部分网络下不稳定、可能中途断开；反复失败就到「设置 → 市场快照」下载 plugins.json 再导入。安装量等快数据请点表格里的 ⟳。'
+                  ? '市场目录约 20 MB，只决定收录状态 / 上架日期 / 分类 / 排名；一天拉一次就够，6 小时内不会重复下载。下载在后台跑、断了自动续传，切页面不中断。这个站（GitHub Pages）在部分网络下不稳定、可能中途断开；反复失败就到「设置 → 市场快照」下载 plugins.json 再导入。安装量等快数据点表格里的 ⟳。'
                   : '联网是关闭的；点一下会帮你打开设置',
                 onClick: refreshMarket
               }, marketJob && marketJob.running
