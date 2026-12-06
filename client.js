@@ -1300,7 +1300,11 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                           className: 'ps-linkbtn',
                           onClick: (e) => { e.stopPropagation(); setAnalysis(plugin) }
                         }, '看分析'))
-                    : '—') : null
+                    : h('span', {
+                        title: plugin.listed && plugin.listed.synthetic
+                          ? '市场目录里还没有这条（PR 合并后要等目录重建）；目录更新后才算得出排名'
+                          : '没有可分析的数据'
+                      }, '—')) : null
               )
             ]
             if (!open) return cells

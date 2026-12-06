@@ -48,27 +48,52 @@ function marketJobSummary() {
 }
 
 function startMarketJob() {
-  marketJob = { running: true, startedAt: now(), finishedAt: '', bytes: 0, total: 0, ok: null, count: 0, error: '' }
+  marketJob = { running: true, startedAt: now(), finishedAt: '', bytes: 0, total: 0, ok: null, count: 0, error: '', attempts: 0 }
   const job = marketJob
   ;(async () => {
+    // 这个站点的连接会中途断掉（实测下到一半 terminated），所以用 identity + Range 断点续传：
+    // 每次断了就从已收到的字节接着要，最多 6 次；总超时仍由 MARKET_JOB_TIMEOUT_MS 兜底。
+    const pieces = []
+    let received = 0
+    const startedAt = Date.now()
     try {
-      const res = await fetch(MARKET_URL, {
-        signal: AbortSignal.timeout(MARKET_JOB_TIMEOUT_MS),
-        headers: { accept: 'application/json' }
-      })
-      if (!res.ok) throw new Error('市场目录返回 ' + res.status)
-      job.total = Number(res.headers.get('content-length')) || 0
-      const chunks = []
-      if (res.body) {
-        const reader = res.body.getReader()
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          chunks.push(Buffer.from(value))
-          job.bytes += value.length
+      for (let attempt = 1; attempt <= 6; attempt += 1) {
+        job.attempts = attempt
+        if (Date.now() - startedAt > MARKET_JOB_TIMEOUT_MS) throw new Error('总超时')
+        const left = MARKET_JOB_TIMEOUT_MS - (Date.now() - startedAt)
+        const headers = { accept: 'application/json', 'accept-encoding': 'identity' }
+        if (received > 0) headers.range = 'bytes=' + received + '-'
+        const res = await fetch(MARKET_URL, { headers, signal: AbortSignal.timeout(Math.max(60000, left)) })
+        if (res.status !== 200 && res.status !== 206) throw new Error('市场目录返回 ' + res.status)
+        if (res.status === 200 && received > 0) {
+          // 服务器没按 Range 续传，从头再来
+          pieces.length = 0
+          received = 0
+        }
+        if (received === 0) {
+          const range = String(res.headers.get('content-range') || '')
+          const size = range.includes('/') ? Number(range.split('/').pop()) : Number(res.headers.get('content-length'))
+          job.total = Number.isFinite(size) ? size : 0
+        }
+        try {
+          const reader = res.body.getReader()
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            pieces.push(Buffer.from(value))
+            received += value.length
+            job.bytes = received
+          }
+          break // 读完
+        } catch (error) {
+          // 断在中途：保住已收下的字节，下一轮从 received 续
+          job.error = '第 ' + attempt + ' 次连接中断，正在续传…'
+          job.bytes = received
+          if (attempt >= 6) throw error
+          await delay(2000)
         }
       }
-      const data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const data = JSON.parse(Buffer.concat(pieces).toString('utf8'))
       const list = Array.isArray(data?.plugins) ? data.plugins : []
       if (!list.length) throw new Error('市场目录是空的，可能返回了错误页')
       const entries = list.map(slimMarketEntry)
@@ -76,12 +101,12 @@ function startMarketJob() {
       hooks.saveMarket?.({ updatedAt: now(), source: MARKET_URL, categories, entries })
       job.count = entries.length
       job.ok = true
+      job.error = ''
+      job.bytes = received
     } catch (error) {
       const message = String(error?.message ?? error)
       job.ok = false
-      job.error = /abort|timeout/i.test(message)
-        ? '下载超时（30 分钟）：网络太慢，先保留上次的目录；网络好的时候再点一次'
-        : '拉取市场目录失败（' + message.slice(0, 160) + '）。也可以到设置里用「导入本地快照」。'
+      job.error = '下载中断（' + message.slice(0, 120) + '）：已保留上次的目录。再点一次会从断点续传；也可以到设置里用「导入本地快照」。'
     } finally {
       job.running = false
       job.finishedAt = now()
