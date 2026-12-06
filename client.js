@@ -666,6 +666,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           if (out.skipped) {
             const hours = Math.max(0, Math.round((out.ageMs || 0) / 3600000))
             showToast('市场目录 ' + hours + ' 小时前刚拉过，跳过；安装量请点表格里的 ⟳')
+          } else if (out.running) {
+            showToast('开始下载市场目录（约 5 MB，慢网络要几分钟）；可以切到别的页面，下载会在后台继续')
           } else {
             showToast('市场目录已更新：' + (out.count || 0) + ' 条')
           }
@@ -683,13 +685,15 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           showToast('联网是关闭的：在设置里打开「联网」后再点一次')
           return
         }
-        if (!window.confirm('重新下载市场目录？约 17 MB，网络慢时要几分钟。\n（6 小时内拉过的话一般不用重拉；安装量、日增、发布状态都不需要它）')) return
+        if (!window.confirm('重新下载市场目录？约 5 MB（解开 17 MB），慢网络要几分钟。\n（6 小时内拉过的话一般不用重拉；安装量、日增、发布状态都不需要它）')) return
         setMarketLoading(true)
         setMarketStage('market')
         try {
           const res = await post('refreshMarket', { force: true })
           await load()
-          showToast('市场目录已更新：' + ((res.result && res.result.count) || 0) + ' 条')
+          const out = res.result || {}
+          if (out.running) showToast('开始强制重拉市场目录；切到别的页面也会在后台继续')
+          else showToast('市场目录已更新：' + ((out.count) || 0) + ' 条')
         } catch (e) {
           setError(String(e.message || e))
         } finally {
@@ -713,6 +717,26 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       useEffect(() => {
         if (tick > 0 && !busy && !document.hidden) load()
       }, [tick])
+      // 市场目录下载在后台跑（服务端任务，切页面/关页面都不中断）：每 2 秒问一次进度
+      useEffect(() => {
+        if (!data?.market?.job?.running) return undefined
+        const timer = setInterval(async () => {
+          try {
+            const res = await post('marketStatus', {})
+            const out = res && res.result
+            if (!out || !out.job) return
+            setData((prev) => (prev ? Object.assign({}, prev, {
+              market: Object.assign({}, prev.market, { job: out.job, count: out.count, updatedAt: out.updatedAt })
+            }) : prev))
+            if (out.job.running === false) {
+              if (out.job.ok) showToast('市场目录已更新：' + (out.job.count || 0) + ' 条')
+              else showToast('市场目录下载失败：' + String(out.job.error || '').slice(0, 80))
+              await load()
+            }
+          } catch { /* 下次再问 */ }
+        }, 2000)
+        return () => clearInterval(timer)
+      }, [data?.market?.job?.running])
       useEffect(() => {
         if (!guide) {
           fetch(API + '/guide', { cache: 'no-store' })
@@ -918,6 +942,14 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         if (hours < 24) return hours + ' 小时' + (minutes % 60 ? ' ' + (minutes % 60) + ' 分' : '')
         return Math.floor(hours / 24) + ' 天 ' + (hours % 24) + ' 小时'
       }
+      const fmtBytes = (n) => {
+        const v = Number(n) || 0
+        if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB'
+        if (v >= 1024) return Math.round(v / 1024) + ' KB'
+        return v ? v + ' B' : '0'
+      }
+      const marketJob = data?.market?.job || null
+      const marketBusy = marketLoading || Boolean(marketJob && marketJob.running)
       const timelineOf = (release) => {
         const rows = []
         let prev = new Date(release.createdAt).getTime()
@@ -1411,7 +1443,12 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         h('div', { className: 'ps-hint', style: { margin: '-4px 0 10px' } },
           '安装量 / npm 发布 / GitHub 发布 / 日增：点「安装量」表头旁的 ⟳ 或下面的「刷新安装量」，几秒就好' +
           (data.stats?.updatedAt ? '（上次 ' + fmt(data.stats.updatedAt) + '）' : '（还没查过）') +
-          '。日增点行里的数字单独看趋势，只补缺的天。市场目录（17 MB，只决定收录状态 / 上架日期 / 分类 / 排名）一天拉一次就够，6 小时内不会重复下载。',
+          '。日增点行里的数字单独看趋势，只补缺的天。市场目录（约 5 MB，只决定收录状态 / 上架日期 / 分类 / 排名）一天拉一次就够，6 小时内不会重复下载；下载在后台跑，切页面不中断。' +
+          (marketJob && marketJob.running
+            ? '（正在下载：' + fmtBytes(marketJob.bytes) + (marketJob.total ? ' / ' + fmtBytes(marketJob.total) + '，' + (marketJob.percent || 0) + '%' : '') + '）'
+            : marketJob && marketJob.ok === false
+              ? '（上次下载失败：' + String(marketJob.error || '').slice(0, 40) + '）'
+              : ''),
           h('button', {
             className: 'ps-linkbtn', style: { marginLeft: 6 }, disabled: busy || statsLoading,
             title: '刷新安装量 / npm / GitHub / 日增（几秒）',
@@ -2760,12 +2797,14 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 onClick: () => setShowArchived(!showArchived)
               }, '已归档 ' + releases.filter((row) => row.archived).length),
               h('button', {
-                className: 'ps-btn', disabled: busy || marketLoading,
+                className: 'ps-btn', disabled: busy || marketBusy,
                 title: data.settings.network
-                  ? '拉市场目录（约 17 MB，一天一次就够）；安装量等快数据请点表格里的 ⟳'
+                  ? '拉市场目录（约 5 MB，慢网络要几分钟，后台下载；安装量等快数据请点表格里的 ⟳）'
                   : '联网是关闭的；点一下会帮你打开设置',
                 onClick: refreshMarket
-              }, marketLoading ? '更新中…' : '更新市场数据'),
+              }, marketJob && marketJob.running
+                ? '更新中 ' + (marketJob.percent ? marketJob.percent + '%' : '…')
+                : (marketLoading ? '更新中…' : '更新市场数据')),
               h('button', {
                 className: 'ps-btn', onClick: scan, disabled: busy || scanning,
                 title: '重新扫一遍：扫描目录 + 自动发现（DSH 工作区 / 常用目录 / 各磁盘一级目录）'

@@ -28,6 +28,66 @@ const MARKET_URL = 'https://awesome-dsh-plugin.com/plugins.json'
 const MARKET_TIMEOUT_MS = 300000
 // 市场目录（17 MB）只在过期时才重拉：安装量/日增/发布状态都不依赖它
 const MARKET_MAX_AGE_MS = 6 * 60 * 60 * 1000
+// 下载放后台跑：慢网络要几分钟，切换面板/关掉页面都不该中断
+const MARKET_JOB_TIMEOUT_MS = 30 * 60 * 1000
+let marketJob = null
+
+function marketJobSummary() {
+  if (!marketJob) return null
+  return {
+    running: marketJob.running,
+    startedAt: marketJob.startedAt,
+    finishedAt: marketJob.finishedAt,
+    bytes: marketJob.bytes,
+    total: marketJob.total,
+    percent: marketJob.total ? Math.min(100, Math.round((marketJob.bytes / marketJob.total) * 100)) : 0,
+    ok: marketJob.ok,
+    count: marketJob.count,
+    error: marketJob.error
+  }
+}
+
+function startMarketJob() {
+  marketJob = { running: true, startedAt: now(), finishedAt: '', bytes: 0, total: 0, ok: null, count: 0, error: '' }
+  const job = marketJob
+  ;(async () => {
+    try {
+      const res = await fetch(MARKET_URL, {
+        signal: AbortSignal.timeout(MARKET_JOB_TIMEOUT_MS),
+        headers: { accept: 'application/json' }
+      })
+      if (!res.ok) throw new Error('市场目录返回 ' + res.status)
+      job.total = Number(res.headers.get('content-length')) || 0
+      const chunks = []
+      if (res.body) {
+        const reader = res.body.getReader()
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          chunks.push(Buffer.from(value))
+          job.bytes += value.length
+        }
+      }
+      const data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const list = Array.isArray(data?.plugins) ? data.plugins : []
+      if (!list.length) throw new Error('市场目录是空的，可能返回了错误页')
+      const entries = list.map(slimMarketEntry)
+      const categories = isObject(data?.categories) ? data.categories : {}
+      hooks.saveMarket?.({ updatedAt: now(), source: MARKET_URL, categories, entries })
+      job.count = entries.length
+      job.ok = true
+    } catch (error) {
+      const message = String(error?.message ?? error)
+      job.ok = false
+      job.error = /abort|timeout/i.test(message)
+        ? '下载超时（30 分钟）：网络太慢，先保留上次的目录；网络好的时候再点一次'
+        : '拉取市场目录失败（' + message.slice(0, 160) + '）。也可以到设置里用「导入本地快照」。'
+    } finally {
+      job.running = false
+      job.finishedAt = now()
+    }
+  })()
+}
 const NPM_TOKEN_KEY = 'plugin-studio/npm-token'
 const GITHUB_TOKEN_KEY = 'plugin-studio/github-token'
 
@@ -2551,24 +2611,19 @@ function makeActions(ctx, dataDir, hooks = {}) {
       if (!force && cachedEntries.length && Number.isFinite(ageMs) && ageMs < MARKET_MAX_AGE_MS) {
         return { state, result: { count: cachedEntries.length, updatedAt: cachedAt, skipped: true, ageMs } }
       }
-      let data = null
-      try {
-        const res = await fetch(MARKET_URL, { signal: AbortSignal.timeout(MARKET_TIMEOUT_MS) })
-        if (!res.ok) throw bad('市场目录返回 ' + res.status)
-        data = await res.json()
-      } catch (error) {
-        const message = String(error?.message ?? error)
-        if (/abort|timeout/i.test(message)) {
-          throw bad('市场目录拉取超时（超过 ' + Math.round(MARKET_TIMEOUT_MS / 1000) + ' 秒），先保留上次的快照；网络好的时候再点一次')
-        }
-        throw bad('拉取市场目录失败（' + message + '）。可以到设置里用「导入本地快照」：把 plugins.json 下载到本机后直接选它。')
+      if (marketJob && marketJob.running) {
+        return { state, result: { started: false, running: true, job: marketJobSummary(), count: cachedEntries.length, updatedAt: cachedAt } }
       }
-      const list = Array.isArray(data?.plugins) ? data.plugins : []
-      if (!list.length) throw bad('市场目录是空的，可能返回了错误页')
-      const entries = list.map(slimMarketEntry)
-      const categories = isObject(data?.categories) ? data.categories : {}
-      hooks.saveMarket?.({ updatedAt: now(), source: MARKET_URL, categories, entries })
-      return { state, result: { count: entries.length, updatedAt: now(), skipped: false } }
+      startMarketJob()
+      return { state, result: { started: true, running: true, job: marketJobSummary(), count: cachedEntries.length, updatedAt: cachedAt } }
+    },
+
+    marketStatus(state) {
+      const catalog = readJsonFile(join(dataDir, 'market.json')) || {}
+      return {
+        state,
+        result: { job: marketJobSummary(), count: Array.isArray(catalog.entries) ? catalog.entries.length : 0, updatedAt: str(catalog.updatedAt) }
+      }
     },
 
     importMarket(state, payload) {
@@ -3710,7 +3765,8 @@ export function apply(ctx, config) {
           market: {
             updatedAt: catalog.updatedAt,
             count: catalog.entries.length,
-            categories: catalog.categories
+            categories: catalog.categories,
+            job: marketJobSummary()
           },
           stats: {
             updatedAt: statsUpdatedAt,
