@@ -1483,7 +1483,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           h('div', { className: 'ps-row' },
             h('div', null,
               h('div', { style: { fontWeight: 600 } }, '一条任务 = 一次上架'),
-              h('div', { className: 'ps-hint' }, '起点是旧插件也没关系：创建时一次问完七件事，默认 AI 能做就归 AI，随时可以切。'),
+              h('div', { className: 'ps-hint' }, '最推荐：到「插件库」展开一个已经装过的插件，点「为它建发布任务」——目录、分类都会带过来，成功率最高。'),
+              h('div', { className: 'ps-hint', style: { marginTop: 2 } }, '从零新建也可以：创建时一次问完七件事，默认 AI 能做就归 AI，随时可以切。'),
               h('div', { className: 'ps-hint', style: { marginTop: 2 } },
                 '多个任务可以同时存在；但开新插件之前，先等上一个任务的第 3 步「本地验收」标完成 —— 只有这一步要动 profile（首次安装 / 改名），一次只同步一个。第 4 步起（npm 发布、等 24 小时、提 PR、等合并）都不占用 profile，可以并行。'),
               (() => {
