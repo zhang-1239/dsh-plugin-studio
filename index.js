@@ -2651,6 +2651,56 @@ function makeActions(ctx, dataDir, hooks = {}) {
       }
     },
 
+    // 市场条目（market/<owner>__<repo>.yml）就是市场页上的信息：名称 / 分类 / 描述 / 图标。
+    // 搜索是按描述匹配的，所以关键词要写进 description；改完要重新提 PR 才生效。
+    readMarketEntry(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      if (!path) throw bad('缺少插件路径')
+      const pkg = readJsonFile(join(path, 'package.json')) || {}
+      const repo = normalizeRepo(pkg.repository).split('/').pop() || String(pkg.name || '').split('/').pop()
+      const owner = str(state.settings.githubOwner)
+      const expected = owner && repo ? owner + '__' + repo + '.yml' : ''
+      const dir = join(path, 'market')
+      let file = expected ? join(dir, expected) : ''
+      if (!file || !existsSync(file)) {
+        try {
+          const list = readdirSync(dir).filter((name) => /\.ya?ml$/i.test(name))
+          if (list.length === 1) file = join(dir, list[0])
+        } catch { /* 没有 market 目录 */ }
+      }
+      if (!file || !existsSync(file)) {
+        return {
+          state,
+          result: {
+            exists: false,
+            file: expected ? join(dir, expected) : '',
+            text: '',
+            hint: '这个插件目录里还没有 market/<owner>__<repo>.yml。先把仓库建好、走一次发布任务，或手动放一个再编辑。'
+          }
+        }
+      }
+      return {
+        state,
+        result: {
+          exists: true,
+          file,
+          text: readFileSync(file, 'utf8'),
+          hint: '这段 yml 就是市场页上的信息（名称 / 分类 / 描述 / 图标）。搜索按名称 + 作者 + 描述匹配，用户会搜的词要写进 description；改完要重新提一次市场 PR，合并 + 目录重建后市场才更新。'
+        }
+      }
+    },
+    saveMarketEntry(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      const file = resolve(str(payload?.file).trim())
+      const text = str(payload?.text)
+      if (!path) throw bad('缺少插件路径')
+      if (!file) throw bad('缺少市场条目路径')
+      if (!String(file).startsWith(resolve(join(path, 'market')) + sep)) throw bad('市场条目必须在插件的 market/ 目录下')
+      if (!text.trim()) throw bad('市场条目不能为空')
+      writeFileSync(file, text, 'utf8')
+      return { state, result: { ok: true, file, size: text.length } }
+    },
+
     importMarket(state, payload) {
       npmTotalCache.clear()
       npmStateCache.clear()
