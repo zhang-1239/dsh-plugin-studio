@@ -71,9 +71,9 @@ window.__ModuleLoader__.load({
       },
       {
         title: '提市场 PR', owner: 'ai',
-        what: '我从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml，然后开 PR。',
-        cmd: 'gh pr create --repo awesome-dsh-plugin/awesome-dsh-plugin \\\n  --title "Add <repo>" --body "..."',
-        note: '只加一个文件；PR 建好这一步就完成了。'
+        what: '准备阶段我已经把 market/<owner>__<repo>.yml 写好（名称 / 分类 / 描述 / 图标）；这里只推分支、开 PR。你过一眼描述——市场搜索按描述匹配，用户会搜的词要写进去。',
+        cmd: 'url: https://github.com/zhang-1239/dsh-focus-loop\nname: zhang-1239/dsh-focus-loop\ncategory: tools\ndescription:\n  zh: "专注力小工具：把今天要做的三件事排个序，做完一件划掉一件，右下角只留一个当前任务。"\n  en: "A tiny focus companion: rank today\'s three tasks, cross one off when done."\nicon: https://raw.githubusercontent.com/zhang-1239/dsh-focus-loop/main/icon-512.png',
+        note: '提交后再改描述/关键词要重新提 PR（从第 7 步重走）；同一个文件路径还是同一条目，不会变成两个。'
       },
       {
         title: '等 gate', owner: 'wait',
@@ -1157,6 +1157,18 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           step.id === 'merge' ? mergeProgress(release) : null,
           step.id === 'rebuild' ? rebuildProgress() : null,
           step.id === 'local' ? profileSyncBox(plugin) : null,
+          step.id === 'pr'
+            ? h('div', { style: { marginTop: 8 } },
+                h('div', { className: 'ps-hint' },
+                  '这份 yml 是准备阶段写好的草稿（名称 / 分类 / 描述 / 图标），提交前看一眼描述——市场搜索按描述匹配，用户会搜的词（比如「插件管理」「2 岁宝宝」）要写进去。提交后再改要重新提 PR，等于从第 7 步重走。'),
+                h('button', {
+                  className: 'ps-btn', style: { marginTop: 4 }, disabled: busy,
+                  onClick: async () => {
+                    const res = await act('readMarketEntry', { path: release.path })
+                    if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                  }
+                }, '查看 / 编辑市场条目（关键词）'))
+            : null,
           ownerSwitch(step, release),
           cmds.length ? h('pre', { className: 'ps-cmd' }, cmds.join('\n')) : null
         )
@@ -1674,6 +1686,17 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                       className: 'ps-banner ' + (stepFailed ? 'fail' : 'todo'),
                       style: { marginTop: 10, marginBottom: 0 }
                     }, stepNote)
+                  : null,
+                current.id === 'pr'
+                  ? h('div', { className: 'ps-row', style: { marginTop: 8 } },
+                      h('button', {
+                        className: 'ps-btn', disabled: busy,
+                        onClick: async () => {
+                          const res = await act('readMarketEntry', { path: release.path })
+                          if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                        }
+                      }, '查看 / 编辑市场条目（关键词）'),
+                      h('span', { className: 'ps-hint' }, '描述决定市场里能不能被搜到；提交后再改要重新提 PR（从第 7 步重走）'))
                   : null,
 
                 cmds.length
