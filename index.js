@@ -31,6 +31,8 @@ const MARKET_MAX_AGE_MS = 6 * 60 * 60 * 1000
 // 下载放后台跑：慢网络要几分钟，切换面板/关掉页面都不该中断
 const MARKET_JOB_TIMEOUT_MS = 30 * 60 * 1000
 let marketJob = null
+// 自动拉目录的节流：失败后 30 分钟再试，避免每次刷新都起一个下载
+let marketAutoAttemptAt = 0
 
 function marketJobSummary() {
   if (!marketJob) return null
@@ -3705,6 +3707,16 @@ export function apply(ctx, config) {
           }
         }
         if (advanced) state = persist(state)
+        // 市场目录过期就自动在后台拉一次（不用等用户点）；6 小时一次，失败后 30 分钟再试。
+        // 收录状态 / 上架日期 / 分类 / 排名 / 分析都来自这一份 plugins.json，所以只要它更新，全都一起更新。
+        if (state.settings.network && !(marketJob && marketJob.running)) {
+          const currentMarket = loadMarket()
+          const marketAge = currentMarket.updatedAt ? Date.now() - new Date(currentMarket.updatedAt).getTime() : Infinity
+          if (marketAge > MARKET_MAX_AGE_MS && Date.now() - marketAutoAttemptAt > 30 * 60 * 1000) {
+            marketAutoAttemptAt = Date.now()
+            startMarketJob()
+          }
+        }
         const catalog = loadMarket()
         if (!marketIndex || marketIndex.size !== catalog.entries.length) {
           marketIndex = buildMarketIndex(catalog.entries)
