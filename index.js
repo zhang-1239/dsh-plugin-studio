@@ -2685,7 +2685,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
           exists: true,
           file,
           text: readFileSync(file, 'utf8'),
-          hint: '这段 yml 就是市场页上的信息（名称 / 分类 / 描述 / 图标）。搜索按名称 + 作者 + 描述匹配，用户会搜的词要写进 description；改完要重新提一次市场 PR，合并 + 目录重建后市场才更新。'
+          hint: '这段 yml 就是市场页上的信息（名称 / 分类 / 描述 / 图标），搜索按名称 + 作者 + 描述匹配——用户会搜的词（比如「插件管理」「2 岁宝宝」）要写进 description。改完要重新提一次市场 PR：相当于从第 7 步重走（gate → 合并 → 目录重建），前面 1–6 步不用重来。同一个文件路径就是同一条目，不会变成新插件、市场里也不会出现两份。'
         }
       }
     },

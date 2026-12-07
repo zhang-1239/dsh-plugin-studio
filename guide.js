@@ -69,7 +69,7 @@ export const releaseSteps = [
     id: 'pr',
     title: '提市场 PR',
     owner: 'ai',
-    detail: '从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml；描述必须属实。前提是 GitHub token 建的时候就勾了 Pull requests: Read and write —— 缺这一项工坊只能把分支推上去，再给你一个 compare 链接让你手动点 Create pull request。',
+    detail: '从上游 main 拉分支，只加一个 data/plugins/<owner>__<repo>.yml；描述必须属实。这份 yml 决定市场页上的名称 / 分类 / 描述 / 图标，搜索也按描述匹配——用户会搜的词（比如「插件管理」「2 岁宝宝」）要写进 description，提交前想清楚。之后再改要重新提 PR（等于从第 7 步重走），但同一个文件路径还是同一条目，不会变成新插件。前提是 GitHub token 有 Pull requests 写权限（classic token 勾 repo 即可）。',
     check: 'PR 已创建，且 PR 里只有自己的一个文件。'
   },
   {
