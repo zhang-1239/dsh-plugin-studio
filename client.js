@@ -2839,9 +2839,9 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 needBump && nextVersion
                   ? h('button', {
                       key: 'go', className: 'ps-btn', disabled: busy || checking,
-                      title: 'npm 上已有这个版本，只把 GitHub 补到最新（npm 会被跳过）',
+                      title: '默认两侧都会推：npm 上已有同版本就跳过 npm，GitHub 远端已是同版本就跳过 GitHub；所以这里点它就是补推 GitHub',
                       onClick: () => runRepublish({})
-                    }, busy ? '发布中…' : '只推 GitHub（跳过 npm）')
+                    }, busy ? '发布中…' : '继续推送（npm 已发布，会跳过）')
                   : null,
                 needBump && nextVersion
                   ? h('button', {
@@ -2867,7 +2867,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                         : null,
                       nextVersion
                         ? h('div', { style: { marginTop: 4 } }, '点下面按钮会把 version 改成 ' + nextVersion + '（补丁位 +1）再发布；想发 0.4.0 这种就自己去改 package.json。')
-                        : h('div', { style: { marginTop: 4 } }, 'version 不是 x.y.z 格式，没法自动 +1，请手动改 package.json。')
+                        : h('div', { style: { marginTop: 4 } }, 'version 不是 x.y.z 格式，没法自动 +1，请手动改 package.json。'),
+                      h('div', { className: 'ps-hint', style: { marginTop: 4 } }, '默认两侧都会推：npm 上已有同版本就跳过 npm，GitHub 远端已是同版本就跳过 GitHub。之前 GitHub 失败的话，点「继续推送」就是补推仓库，不会重复发 npm。')
                     )
                   : h('div', { className: 'ps-banner todo', style: { marginTop: 10 } },
                       'GitHub 和 npm 各算各的：npm 上已有这个版本就跳过 npm，GitHub 远端已是这个版本就跳过推送；一半失败不影响另一半，重试时已完成的那半会自动跳过。' +
