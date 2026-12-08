@@ -756,6 +756,8 @@ function buildPublishBrief(release, dir, ready) {
     '4. 不要新增网络请求，不要写死端口。',
     '',
     '目标：让这个插件目录通过第 2 步的上架体检（改代码 / 补清单）。',
+    `范围（创建任务时用户填的「这一轮要改什么」）：${str(release.changeNote) || '（没填，默认整包）'}`,
+    '如果范围不是整包（比如只发布其中一部分功能 / 页面）：在插件目录下新建一个子目录（例如 src/<part>/），把要发布那部分的入口、代码、数据迁进去，package.json 的 files / exports / dsh.client 只指向这部分，其它部分保持不动、不要删；如果范围就是整包，照常处理。无法安全拆分时不要默认整包发布，先在回复里说明原因并给出拆分方案。',
     '注意：起点是旧插件（本地能用、但从没为上架准备过），上架素材大概率全缺，按下面一次补齐。',
     '你这一步的边界：只改这个插件目录，只做「改代码 / 补清单」。',
     '不要做：npm publish、创建 GitHub 仓库、提市场 PR、改 profile 的 dependencies/bundles、执行 dsh plugin add/remove、同步 node_modules。这些是工坊后面步骤的事；你提了只会让用户困惑。',

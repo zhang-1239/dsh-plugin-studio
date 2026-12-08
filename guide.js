@@ -33,7 +33,7 @@ export const releaseSteps = [
     id: 'code',
     title: '改代码 / 补清单',
     owner: 'ai',
-    detail: '按旧插件补齐上架清单：README、LICENSE、package.json 字段、icon-512、截图清单、market yml；跑一遍自检。',
+    detail: '按旧插件补齐上架清单：README、LICENSE、package.json 字段、icon-512、截图清单、market yml；跑一遍自检。创建任务时填了「本轮范围」的，按范围只发布那一部分（必要时新建子目录、只让 files/exports 指向它），不要默认整包发布。',
     check: 'npm pack --dry-run 干净，本地装得上，面板出得来。'
   },
   {
