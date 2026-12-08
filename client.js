@@ -1239,6 +1239,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             const categoryZh = listed ? (categories[listed.category]?.zh || listed.category) : ''
             const finishedRelease = releases.find((row) => row.path === plugin.path && row.steps.merge.status === 'done')
             const busyRelease = releases.some((row) => row.path === plugin.path && row.steps.merge.status !== 'done')
+            const repub = data.republish && data.republish.running && data.republish.path === plugin.path ? data.republish : null
             const cells = [
               h('tr', { key: plugin.path, className: 'ps-click', onClick: () => setExpanded(open ? '' : plugin.path) },
                 h('td', null,
@@ -1264,13 +1265,17 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                   h('div', null, plugin.version),
                   categoryZh ? h('div', { className: 'ps-hint' }, categoryZh) : null
                 ),
-                h('td', null, plugin.npmPublished == null
+                h('td', null, repub && repub.phase !== 'github'
+                  ? h('span', { className: 'ps-ico unknown', title: '正在发布 npm…（后台任务，完成会弹结果）' }, '…')
+                  : plugin.npmPublished == null
                   ? h('span', { className: 'ps-ico unknown', title: '还没查过 npm；点「安装量」表头的 ⟳ 或下面「刷新安装量」' }, '?')
                   : okIcon(plugin.npmPublished, plugin.npmPublished
                     ? 'npm 上已发布' + (plugin.statsCheckedAt ? '（查于 ' + fmt(plugin.statsCheckedAt) + '）' : '')
                     : 'npm 上没有这个包' + (plugin.npmNote ? '：' + plugin.npmNote : '') +
                       (plugin.statsCheckedAt ? '（查于 ' + fmt(plugin.statsCheckedAt) + '，点 ⟳ 重查）' : ''))),
-                h('td', null, (() => {
+                h('td', null, repub && repub.phase === 'github'
+                  ? h('span', { className: 'ps-ico unknown', title: '正在推送 GitHub…（后台任务，完成会弹结果）' }, '…')
+                  : (() => {
                   const when = plugin.statsCheckedAt ? '，查于 ' + fmt(plugin.statsCheckedAt) : ''
                   if (plugin.githubPublished === true) {
                     return h('span', {

@@ -3113,6 +3113,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
       } else if (remoteVersion === version) {
         result.github = { ok: true, skipped: true }
       } else {
+        if (republishJob) republishJob.phase = 'github'
         try {
           const pushed = await githubPush({ token: ghToken, owner, repo, dir: path, message: `feat: ${name}@${version}` })
           result.github = { ok: true, skipped: false, url: pushed.url, commit: pushed.commit, topics: pushed.topics }
@@ -3125,6 +3126,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
       if (npmDone) {
         result.npm = { ok: true, skipped: true }
       } else {
+        if (republishJob) republishJob.phase = 'npm'
         let out
         try {
           out = await npmPublishWithToken({ token: npmToken, dir: path, dataDir })
@@ -3899,6 +3901,7 @@ export function apply(ctx, config) {
             updatedAt: statsUpdatedAt,
             plugins: Object.keys(statsPlugins).length
           },
+          republish: republishJobSummary(),
           guideMeta: {
             releaseSteps: guides.releaseSteps,
             intake: guides.intake,
