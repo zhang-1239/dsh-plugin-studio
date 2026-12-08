@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const { useEffect, useMemo, useRef, useState } = React
 
     const API = '/plugin-studio'
+    let lastActionError = ''
     const PANEL_ID = 'plugin-studio'
     const STATE_CACHE_KEY = 'plugin-studio.state.v1'
     const DEFAULT_COL_WIDTHS = {
@@ -539,6 +540,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const [showArchived, setShowArchived] = useState(false)
       const [analysis, setAnalysis] = useState(null)
       const [republish, setRepublish] = useState(null)
+      const [republishPoll, setRepublishPoll] = useState(false)
       const [republishError, setRepublishError] = useState('')
       const [trend, setTrend] = useState({ open: false, loading: false, data: null, error: '', focus: '' })
       const [marketLoading, setMarketLoading] = useState(false)
@@ -738,6 +740,24 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         }, 2000)
         return () => clearInterval(timer)
       }, [data?.market?.job?.running])
+      // 发布在后台跑（GitHub 推送可能几分钟）：每 3 秒问一次，完成/失败都弹结果
+      useEffect(() => {
+        if (!republishPoll) return undefined
+        const timer = setInterval(async () => {
+          try {
+            const res = await post('republishStatus', {})
+            const job = res && res.result && res.result.job
+            if (!job || job.running) return
+            setRepublishPoll(false)
+            if (job.error) {
+              setRunResult({ title: '发布失败', ok: false, text: job.error })
+              return
+            }
+            if (job.result) showRepublishOutcome(job.result, '')
+          } catch { /* 下次再问 */ }
+        }, 3000)
+        return () => clearInterval(timer)
+      }, [republishPoll])
       useEffect(() => {
         if (!guide) {
           fetch(API + '/guide', { cache: 'no-store' })
@@ -755,7 +775,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           setError('')
           return res
         } catch (e) {
-          setError(String(e.message || e))
+          lastActionError = String(e.message || e)
+          setError(lastActionError)
           return null
         } finally {
           setBusy(false)
@@ -2783,6 +2804,26 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           )
         : null
 
+      const showRepublishOutcome = (out, bumpedTo) => {
+        const bothSkipped = Boolean(out.github?.skipped && out.npm?.skipped)
+        showToast(out.ok
+          ? (bothSkipped ? 'GitHub 和 npm 都已经是这个版本，没发东西' : (bumpedTo ? '已改成 ' + bumpedTo + ' 并发布完成' : '发布完成'))
+          : '有一步失败，看结果')
+        const partText = (label, row) => {
+          if (!row) return label + '：没走到'
+          if (row.skipped) return label + '：已经是最新，跳过' + (row.note ? '（' + row.note + '）' : '')
+          if (row.ok === false) return label + '：失败 —— ' + (row.error || '未知错误')
+          if (label === 'npm') return 'npm：已发布 ' + (out.name || '') + '@' + (out.version || '') + '\n' + (row.output || '') + '\n' + (row.view || '')
+          return 'GitHub：已推送 ' + (row.url || '') + '\ncommit ' + (row.commit || '') +
+            '\nTopics: ' + ((row.topics || []).join(', ') || '—')
+        }
+        setRunResult({
+          title: '再次发布结果',
+          ok: out.ok === true,
+          text: partText('GitHub', out.github) + '\n\n' + partText('npm', out.npm)
+        })
+      }
+
       const runRepublish = async (options = {}) => {
         const target = republish
         if (!target) return
@@ -2799,29 +2840,18 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         }
         const res = await act('republishPlugin', { path: target.plugin.path })
         if (!res) {
-          setRepublishError('发布请求失败：详情看页面顶部的错误提示；可以关掉弹窗后重试。')
+          setRepublishError('发布请求失败：' + (lastActionError || '详情看页面顶部；可以关掉弹窗后重试'))
+          return
+        }
+        const out = res.result || {}
+        if (out.running) {
+          setRepublish(null)
+          setRepublishPoll(true)
+          showToast('发布在后台进行（GitHub 推送可能要几分钟），完成后会弹出结果')
           return
         }
         setRepublish(null)
-        const out = res.result || {}
-        const bothSkipped = Boolean(out.github?.skipped && out.npm?.skipped)
-        showToast(out.ok
-          ? (bothSkipped ? 'GitHub 和 npm 都已经是这个版本，没发东西' : (bumpedTo ? '已改成 ' + bumpedTo + ' 并发布完成' : '发布完成'))
-          : '有一步失败，看结果')
-        // 两半各报各的：GitHub 和 npm 互不遮挡
-        const partText = (label, row) => {
-          if (!row) return label + '：没走到'
-          if (row.skipped) return label + '：已经是最新，跳过' + (row.note ? '（' + row.note + '）' : '')
-          if (row.ok === false) return label + '：失败 —— ' + (row.error || '未知错误')
-          if (label === 'npm') return 'npm：已发布 ' + (out.name || '') + '@' + (out.version || '') + '\n' + (row.output || '') + '\n' + (row.view || '')
-          return 'GitHub：已推送 ' + (row.url || '') + '\ncommit ' + (row.commit || '') +
-            '\nTopics: ' + ((row.topics || []).join(', ') || '—')
-        }
-        setRunResult({
-          title: '再次发布结果',
-          ok: out.ok === true,
-          text: partText('GitHub', out.github) + '\n\n' + partText('npm', out.npm)
-        })
+        showRepublishOutcome(out, bumpedTo)
       }
 
       const republishModal = republish

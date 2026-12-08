@@ -32,6 +32,23 @@ const MARKET_MAX_AGE_MS = 6 * 60 * 60 * 1000
 const MARKET_JOB_TIMEOUT_MS = 30 * 60 * 1000
 let marketJob = null
 
+let republishJob = null
+let republishImplRef = null
+
+function republishJobSummary() {
+  if (!republishJob) return null
+  return {
+    running: republishJob.running,
+    path: republishJob.path,
+    name: republishJob.name,
+    version: republishJob.version,
+    startedAt: republishJob.startedAt,
+    finishedAt: republishJob.finishedAt,
+    error: republishJob.error,
+    result: republishJob.result
+  }
+}
+
 function marketJobSummary() {
   if (!marketJob) return null
   return {
@@ -2991,7 +3008,39 @@ function makeActions(ctx, dataDir, hooks = {}) {
       return { state, result: { from, to } }
     },
 
-    async republishPlugin(state, payload) {
+    // 发布放后台：GitHub 仓库大时推送要几分钟，放在一次 HTTP 请求里会被超时掐断
+    republishPlugin(state, payload) {
+      if (republishJob && republishJob.running) {
+        return { state, result: { running: true, job: republishJobSummary() } }
+      }
+      republishJob = {
+        running: true, path: str(payload?.path), name: '', version: '',
+        startedAt: now(), finishedAt: '', error: '', result: null
+      }
+      const job = republishJob
+      ;(async () => {
+        try {
+          const out = await republishImplRef(state, payload)
+          job.result = out?.result || null
+          if (out?.result) {
+            job.name = out.result.name || ''
+            job.version = out.result.version || ''
+          }
+        } catch (error) {
+          job.error = String(error?.message ?? error).slice(0, 300)
+        } finally {
+          job.running = false
+          job.finishedAt = now()
+        }
+      })()
+      return { state, result: { started: true, running: true, job: republishJobSummary() } }
+    },
+
+    republishStatus(state) {
+      return { state, result: { job: republishJobSummary() } }
+    },
+
+    async republishRun(state, payload) {
       const path = resolve(str(payload?.path).trim())
       const pkg = isPluginDir(path)
       if (!pkg) throw bad('这个目录不像 DSH 插件')
@@ -3497,6 +3546,7 @@ export function apply(ctx, config) {
       writeFileSync(marketFile, JSON.stringify(next), 'utf8')
     }
   })
+  republishImplRef = actions.republishRun
   const guides = readGuides()
 
   async function handler(req, res) {
