@@ -999,7 +999,7 @@ function runFile(command, args, options = {}) {
   })
 }
 
-const PUSH_SKIP_DIRS = new Set(['node_modules', '.git', 'data', '.secrets', '.npm-cache', 'dist', '.cache', 'tmp', 'temp', '.dsh-publish-backup'])
+const PUSH_SKIP_DIRS = new Set(['node_modules', '.git', 'data', '.secrets', '.npm-cache', 'dist', '.cache', 'tmp', 'temp', '.dsh-publish-backup', 'backup', 'backups', 'vendor', 'coverage'])
 
 function shouldSkipPushFile(name) {
   if (name === '.npmrc' || name.startsWith('.npmrc.')) return true
