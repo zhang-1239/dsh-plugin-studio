@@ -47,7 +47,7 @@ function marketJobSummary() {
   }
 }
 
-function startMarketJob() {
+function startMarketJob(marketHooks) {
   marketJob = { running: true, startedAt: now(), finishedAt: '', bytes: 0, total: 0, ok: null, count: 0, error: '', attempts: 0 }
   const job = marketJob
   ;(async () => {
@@ -98,7 +98,7 @@ function startMarketJob() {
       if (!list.length) throw new Error('市场目录是空的，可能返回了错误页')
       const entries = list.map(slimMarketEntry)
       const categories = isObject(data?.categories) ? data.categories : {}
-      hooks.saveMarket?.({ updatedAt: now(), source: MARKET_URL, categories, entries })
+      marketHooks.saveMarket?.({ updatedAt: now(), source: MARKET_URL, categories, entries })
       job.count = entries.length
       job.ok = true
       job.error = ''
@@ -2639,7 +2639,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
       if (marketJob && marketJob.running) {
         return { state, result: { started: false, running: true, job: marketJobSummary(), count: cachedEntries.length, updatedAt: cachedAt } }
       }
-      startMarketJob()
+      startMarketJob(hooks)
       return { state, result: { started: true, running: true, job: marketJobSummary(), count: cachedEntries.length, updatedAt: cachedAt } }
     },
 
