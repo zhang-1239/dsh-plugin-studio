@@ -2835,6 +2835,30 @@ function makeActions(ctx, dataDir, hooks = {}) {
       return { state, result: { ok: true, text: next } }
     },
 
+    // README 也支持 AI 按方向改：每次都以「当前内容」为输入，所以可以连续改
+    async polishReadme(state, payload) {
+      const text = str(payload?.text)
+      const directions = str(payload?.directions).trim()
+      if (!text.trim()) throw bad('README 是空的')
+      if (!directions) throw bad('先写几个方向，比如「写清怎么安装」「补一段隐私说明」「把功能讲短一点」')
+      const system = [
+        '你是 DSH 插件 README 的编辑。用户会给你当前 README（Markdown）和修改方向。',
+        '按方向改写：保留原有的事实（安装命令、包名、数据位置、隐私说明），不要编造未提供的功能或链接。',
+        '结构清楚：是什么 / 功能 / 安装 / 数据在哪 / 隐私与权限 / 已知限制。',
+        '只输出改好的完整 Markdown，不要解释、不要代码块围栏。'
+      ].join('\n')
+      const out = await completeChat({
+        system,
+        messages: [{ role: 'user', content: '方向：' + directions + '\n\n当前 README：\n' + text }],
+        maxTokens: 2400
+      })
+      if (!out.ok) throw bad('AI 改写失败：' + (out.error || '未知错误'))
+      let next = String(out.text || '').trim()
+      next = next.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '').trim()
+      if (!next) throw bad('AI 返回了空内容，换个方向再试一次')
+      return { state, result: { ok: true, text: next } }
+    },
+
     // 不建发布任务，直接把 market yml 提一次 PR（改描述 / 关键词 / 图标时用）
     async submitMarketEntry(state, payload) {
       const path = resolve(str(payload?.path).trim())

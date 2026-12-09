@@ -532,6 +532,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const [marketEntry, setMarketEntry] = useState(null)
       const [marketDirections, setMarketDirections] = useState('')
       const [marketTab, setMarketTab] = useState('yml')
+      const [readmeDirections, setReadmeDirections] = useState('')
       const [cred, setCred] = useState({ npm: '', github: '', target: '' })
       const [scanning, setScanning] = useState(false)
       const [suggestion, setSuggestion] = useState(null)
@@ -2674,6 +2675,24 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               ? h('div', null,
                   h('div', { className: 'ps-hint', style: { marginBottom: 6 } },
                     'README 是市场页详情正文（功能 / 用法 / 隐私）。保存后要推 GitHub（「再次发布」里那半边），目录重建后市场页更新；不影响卡片摘要和搜索。'),
+                  h('div', { className: 'ps-row', style: { margin: '6px 0' } },
+                    h('input', {
+                      className: 'ps-input', style: { flex: 1 },
+                      placeholder: '让 AI 往哪些方向改，例如：写清怎么安装；补一段隐私说明；功能讲短一点',
+                      value: readmeDirections,
+                      onChange: (e) => setReadmeDirections(e.target.value)
+                    }),
+                    h('button', {
+                      className: 'ps-btn', disabled: busy,
+                      title: '每次都以当前 README 为输入，可以连续改；不满意换个方向再点一次',
+                      onClick: async () => {
+                        const res = await act('polishReadme', { text: marketEntry.readme, directions: readmeDirections })
+                        if (res && res.result && res.result.text) {
+                          setMarketEntry(Object.assign({}, marketEntry, { readme: res.result.text }))
+                          showToast('AI 改好了一版，检查后保存')
+                        }
+                      }
+                    }, 'AI 按方向改一版')),
                   h('textarea', {
                     className: 'ps-input',
                     style: { width: '100%', height: 380, fontFamily: 'ui-monospace,Consolas,monospace', fontSize: 12, lineHeight: 1.5 },
