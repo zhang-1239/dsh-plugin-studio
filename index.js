@@ -3228,6 +3228,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
       if (!repo) throw bad('package.json 没有 repository')
       const owner = str(state.settings.githubOwner)
       if (!owner) throw bad('先在设置里填 GitHub 用户名')
+      const pushOnly = payload?.pushOnly === true
 
       const credentials = ctx.get('credentials')
       const npmRecord = credentials ? await credentials.readRecord(NPM_TOKEN_KEY) : undefined
@@ -3261,7 +3262,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
         }
         return 0
       }
-      if (!npmDone && latest && compareVersion(latest, version) > 0) {
+      if (!pushOnly && !npmDone && latest && compareVersion(latest, version) > 0) {
         return {
           state,
           result: {
@@ -3281,9 +3282,9 @@ function makeActions(ctx, dataDir, hooks = {}) {
       } catch { /* 查不到远端版本就照常推 */ }
 
       const result = { ok: true, name, version, github: null, npm: null }
-      if (remoteVersion && remoteVersion !== version && compareVersion(remoteVersion, version) > 0) {
+      if (!pushOnly && remoteVersion && remoteVersion !== version && compareVersion(remoteVersion, version) > 0) {
         result.github = { ok: true, skipped: true, note: 'GitHub 远端已经是更新的 ' + remoteVersion + '，没往回推' }
-      } else if (remoteVersion === version) {
+      } else if (!pushOnly && remoteVersion === version) {
         result.github = { ok: true, skipped: true }
       } else {
         if (republishJob) republishJob.phase = 'github'
@@ -3296,7 +3297,9 @@ function makeActions(ctx, dataDir, hooks = {}) {
         }
       }
 
-      if (npmDone) {
+      if (pushOnly) {
+        result.npm = { ok: true, skipped: true, note: '只推 GitHub，没动 npm' }
+      } else if (npmDone) {
         result.npm = { ok: true, skipped: true }
       } else {
         if (republishJob) republishJob.phase = 'npm'

@@ -2610,30 +2610,48 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               }, '保存'),
               h('button', {
                 key: 'pr', className: 'ps-btn primary', disabled: busy,
-                title: '保存条目并提一次市场 PR；合并 + 目录重建后市场页更新',
+                title: marketTab === 'yml'
+                  ? '保存条目并提一次市场 PR；合并 + 目录重建后市场页更新'
+                  : '保存后把仓库推到 GitHub（截图 / README）；目录重建后市场页更新',
                 onClick: async () => {
+                  if (marketTab === 'yml') {
+                    const saved = await act('saveMarketBundle', { path: marketEntry.plugin.path, yml: marketEntry.yml, ymlFile: marketEntry.ymlFile })
+                    if (!saved) return
+                    const res = await act('submitMarketEntry', { path: marketEntry.plugin.path })
+                    if (res && res.result) {
+                      setMarketEntry(null)
+                      setRunResult({
+                        title: res.result.ok ? (res.result.manual ? '分支已推好，PR 还没建' : '市场 PR 结果') : '提市场 PR 失败',
+                        ok: res.result.ok === true && res.result.manual !== true,
+                        url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
+                        text: res.result.ok
+                          ? (res.result.manual
+                              ? '分支和 yml 已经推好，但没自动开 PR。打开链接点一次 Create pull request：\n' + (res.result.compareUrl || '')
+                              : 'PR #' + res.result.number + '\n' + (res.result.prUrl || ''))
+                          : (res.result.error || '')
+                      })
+                    }
+                    return
+                  }
                   const saved = await act('saveMarketBundle', {
                     path: marketEntry.plugin.path,
                     yml: marketEntry.yml,
-                    ymlFile: marketEntry.ymlFile
+                    ymlFile: marketEntry.ymlFile,
+                    readme: marketEntry.readme
                   })
                   if (!saved) return
-                  const res = await act('submitMarketEntry', { path: marketEntry.plugin.path })
-                  if (res && res.result) {
-                    setMarketEntry(null)
-                    setRunResult({
-                      title: res.result.ok ? (res.result.manual ? '分支已推好，PR 还没建' : '市场 PR 结果') : '提市场 PR 失败',
-                      ok: res.result.ok === true && res.result.manual !== true,
-                      url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
-                      text: res.result.ok
-                        ? (res.result.manual
-                            ? '分支和 yml 已经推好，但没自动开 PR。打开链接点一次 Create pull request：\n' + (res.result.compareUrl || '')
-                            : 'PR #' + res.result.number + (res.result.exists ? '（已存在，文件已更新）' : '') + '\n' + (res.result.prUrl || ''))
-                        : (res.result.error || '')
-                    })
+                  const res = await act('republishPlugin', { path: marketEntry.plugin.path, pushOnly: true })
+                  if (!res) return
+                  const out = res.result || {}
+                  setMarketEntry(null)
+                  if (out.running) {
+                    setRepublishPoll(true)
+                    showToast('开始推送 GitHub（后台进行，完成后会弹结果）')
+                  } else if (out.error) {
+                    setRunResult({ title: '推送失败', ok: false, text: out.error })
                   }
                 }
-              }, '保存并提 PR')
+              }, marketTab === 'yml' ? '保存并提 PR' : '保存并推 GitHub')
             ]
           },
             h('div', { className: 'ps-hint', style: { marginBottom: 6 } }, '条目 → 提 PR（合并 + 目录重建后生效）；截图 / README → 保存后用「再次发布」里的「继续推送」推 GitHub。'),
