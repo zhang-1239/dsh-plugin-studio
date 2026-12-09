@@ -2636,7 +2636,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
               }, '保存并提 PR')
             ]
           },
-            h('div', { className: 'ps-hint', style: { marginBottom: 6 } }, marketEntry.hint || ''),
+            h('div', { className: 'ps-hint', style: { marginBottom: 6 } }, '条目 → 提 PR（合并 + 目录重建后生效）；截图 / README → 保存后用「再次发布」里的「继续推送」推 GitHub。'),
             h('div', { className: 'ps-tabs', style: { marginBottom: 8 } },
               [['yml', '条目（描述 / 关键词 / 图标）'], ['shots', '截图'], ['readme', 'README']].map(([key, label]) =>
                 h('button', {
