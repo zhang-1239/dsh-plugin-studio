@@ -530,6 +530,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const [demoStep, setDemoStep] = useState(0)
       const [runResult, setRunResult] = useState(null)
       const [marketEntry, setMarketEntry] = useState(null)
+      const [marketDirections, setMarketDirections] = useState('')
       const [cred, setCred] = useState({ npm: '', github: '', target: '' })
       const [scanning, setScanning] = useState(false)
       const [suggestion, setSuggestion] = useState(null)
@@ -1438,8 +1439,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                         const res = await act('readMarketEntry', { path: plugin.path })
                         if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
                       }
-                    }, '编辑市场条目（yml）'),
-                    h('span', { className: 'ps-hint' }, '市场页的名称 / 分类 / 描述 / 图标都在这份 yml 里；搜索按描述匹配，改完要重新提 PR 才生效')
+                    }, '提市场 PR'),
+                    h('span', { className: 'ps-hint' }, '改市场页的描述 / 关键词 / 图标，然后提一次 PR；合并 + 目录重建后生效')
                   ),
                   plugin.name === '@zhangxij/dsh-plugin-studio' || plugin.name.startsWith('@deepseek-ai/')
                     ? null
@@ -2592,36 +2593,50 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                   }
                 }
               }, '保存'),
-              (() => {
-                const rel = releases.find((row) => row.path === marketEntry.plugin.path && !row.archived)
-                if (!rel) return null
-                return h('button', {
-                  key: 'pr', className: 'ps-btn', disabled: busy,
-                  title: '保存后重新提一次市场 PR；合并 + 目录重建后市场才更新',
-                  onClick: async () => {
-                    const saved = await act('saveMarketEntry', { path: marketEntry.plugin.path, file: marketEntry.file, text: marketEntry.text })
-                    if (!saved) return
-                    const res = await act('pullMarketPR', { id: rel.id })
-                    if (res && res.result) {
-                      setMarketEntry(null)
-                      setRunResult({
-                        title: res.result.ok ? (res.result.manual ? '分支已推好，PR 还没建' : '市场 PR 结果') : '提市场 PR 失败',
-                        ok: res.result.ok === true && res.result.manual !== true,
-                        url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
-                        text: res.result.ok
-                          ? (res.result.manual
-                              ? '描述已经推上分支，但没自动开 PR。打开链接点一次 Create pull request：\n' + (res.result.compareUrl || '')
-                              : 'PR #' + res.result.number + (res.result.existing ? '（已存在，文件已更新）' : '') + '\n' + (res.result.prUrl || ''))
-                          : (res.result.error || '')
-                      })
-                    }
+              h('button', {
+                key: 'pr', className: 'ps-btn', disabled: busy,
+                title: '保存并提一次市场 PR；合并 + 目录重建后市场才更新',
+                onClick: async () => {
+                  const saved = await act('saveMarketEntry', { path: marketEntry.plugin.path, file: marketEntry.file, text: marketEntry.text })
+                  if (!saved) return
+                  const res = await act('submitMarketEntry', { path: marketEntry.plugin.path })
+                  if (res && res.result) {
+                    setMarketEntry(null)
+                    setRunResult({
+                      title: res.result.ok ? (res.result.manual ? '分支已推好，PR 还没建' : '市场 PR 结果') : '提市场 PR 失败',
+                      ok: res.result.ok === true && res.result.manual !== true,
+                      url: res.result.manual ? res.result.compareUrl : res.result.prUrl,
+                      text: res.result.ok
+                        ? (res.result.manual
+                            ? '分支和 yml 已经推好，但没自动开 PR。打开链接点一次 Create pull request：\n' + (res.result.compareUrl || '')
+                            : 'PR #' + res.result.number + (res.result.existing ? '（已存在，文件已更新）' : '') + '\n' + (res.result.prUrl || ''))
+                        : (res.result.error || '')
+                    })
                   }
-                }, '保存并重新提市场 PR')
-              })()
+                }
+              }, '保存并提 PR')
             ]
           },
             h('div', { className: 'ps-hint', style: { marginBottom: 6 } }, marketEntry.hint || ''),
             h('div', { className: 'ps-hint', style: { marginBottom: 4 } }, '文件：' + marketEntry.file),
+            h('div', { className: 'ps-row', style: { margin: '6px 0' } },
+              h('input', {
+                className: 'ps-input', style: { flex: 1 },
+                placeholder: '让 AI 往哪些方向改，例如：突出成本预览；加上「适合长期持有」；把关键词写进描述',
+                value: marketDirections,
+                onChange: (e) => setMarketDirections(e.target.value)
+              }),
+              h('button', {
+                className: 'ps-btn', disabled: busy,
+                onClick: async () => {
+                  const res = await act('polishMarketEntry', { text: marketEntry.text, directions: marketDirections })
+                  if (res && res.result && res.result.text) {
+                    setMarketEntry(Object.assign({}, marketEntry, { text: res.result.text }))
+                    showToast('AI 改好了一版，检查后保存或提 PR')
+                  }
+                }
+              }, 'AI 按方向改一版')
+            ),
             marketEntry.exists === false
               ? h('div', { className: 'ps-banner todo' }, '这个目录里没有 market/*.yml，先保存会失败；先把仓库建好再回来编辑。')
               : h('textarea', {

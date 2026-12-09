@@ -2720,6 +2720,63 @@ function makeActions(ctx, dataDir, hooks = {}) {
       return { state, result: { ok: true, file, size: text.length } }
     },
 
+    // 让 AI 按用户给的方向改写 market yml 的描述（中文 + 英文），关键词自然写进去
+    async polishMarketEntry(state, payload) {
+      const text = str(payload?.text)
+      const directions = str(payload?.directions).trim()
+      if (!text.trim()) throw bad('市场条目是空的')
+      if (!directions) throw bad('先写几个方向，比如「突出成本预览」「加上适合长期持有」「把关键词写进描述」')
+      const system = [
+        '你是插件市场条目的编辑。输入是一份 data/plugins/<owner>__<repo>.yml，字段有 url、name、category、description.en、description.zh、icon。',
+        '按用户给的方向改写 description（中英文都改、意思一致），让用户搜索时更容易搜到：把用户会搜的词自然写进描述，不要堆砌关键词。',
+        '只输出改好的完整 yml，不要解释、不要代码块围栏。url / name / category / icon 保持原样。'
+      ].join('\n')
+      const out = await completeChat({
+        system,
+        messages: [{ role: 'user', content: '方向：' + directions + '\n\n当前 yml：\n' + text }],
+        maxTokens: 1600
+      })
+      if (!out.ok) throw bad('AI 改写失败：' + (out.error || '未知错误'))
+      let next = String(out.text || '').trim()
+      next = next.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '').trim()
+      if (!next.includes('description:')) throw bad('AI 返回的内容不像 market yml，没敢用；换个方向再试一次')
+      return { state, result: { ok: true, text: next } }
+    },
+
+    // 不建发布任务，直接把 market yml 提一次 PR（改描述 / 关键词 / 图标时用）
+    async submitMarketEntry(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      const pkg = isPluginDir(path)
+      if (!pkg) throw bad('这个目录不像 DSH 插件')
+      const name = str(pkg.name)
+      const version = str(pkg.version)
+      const owner = str(state.settings.githubOwner)
+      if (!owner) throw bad('先在设置里填 GitHub 用户名')
+      const repo = normalizeRepo(pkg.repository).split('/').pop()
+      if (!repo) throw bad('package.json 没有 repository')
+      const entryPath = 'data/plugins/' + owner + '__' + repo + '.yml'
+      const file = join(path, 'market', owner + '__' + repo + '.yml')
+      if (!existsSync(file)) throw bad('找不到市场条目：' + file)
+      const entry = readFileSync(file, 'utf8')
+      const credentials = ctx.get('credentials')
+      const record = credentials ? await credentials.readRecord(GITHUB_TOKEN_KEY) : undefined
+      const token = record?.kind === 'api-key' ? str(record.key) : ''
+      if (!token) throw bad('还没保存 GitHub token（设置 → 发布凭据）')
+      const title = 'Update ' + owner + '/' + repo + ' description'
+      const body = [
+        'Updates the marketplace entry for **' + repo + '**.',
+        '',
+        '- entry: `' + entryPath + '`',
+        '- npm: `' + name + (version ? '@' + version : '') + '`'
+      ].join('\n')
+      try {
+        const out = await openMarketPR({ token, owner, repo, entryPath, entry, title, body })
+        return { state, result: { ok: true, ...out } }
+      } catch (error) {
+        return { state, result: { ok: false, error: String(error?.message ?? error) } }
+      }
+    },
+
     importMarket(state, payload) {
       npmTotalCache.clear()
       npmStateCache.clear()
