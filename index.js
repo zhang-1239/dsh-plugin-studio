@@ -1259,22 +1259,47 @@ async function npmTotalDownloads(name) {
   if (!pkg) return null
   const hit = npmTotalCache.get(pkg)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.value
+  // 先拿包的创建时间：创建之后的下载才算数，也能避免从 2015 年无意义地翻页
+  let created = ''
+  try {
+    const meta = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg) + '?t=' + Date.now(), {
+      signal: AbortSignal.timeout(15000), headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' }
+    })
+    if (meta.ok) {
+      const json = await meta.json()
+      created = str(json?.time?.created).slice(0, 10)
+    }
+  } catch { /* 拿不到就按 2015 年起算，但下面最多补 6 段 */ }
   try {
     const today = new Date().toISOString().slice(0, 10)
-    const res = await fetch(`https://api.npmjs.org/downloads/point/2015-01-01:${today}/${pkg}`, {
-      signal: AbortSignal.timeout(15000), headers: { accept: 'application/json' }
-    })
-    if (!res.ok) throw new Error('HTTP ' + res.status)
-    const json = await res.json()
-    const value = Number(json.downloads)
-    npmTotalCache.set(pkg, { at: Date.now(), value: Number.isFinite(value) ? value : null })
-    return Number.isFinite(value) ? value : null
+    const floor = /^\d{4}-\d{2}-\d{2}$/.test(created) ? created : '2015-01-01'
+    // npm 的 point 接口单次最多约 18 个月；按返回的 start 往前补。
+    // 接口走 CDN 会缓存，必须带时间戳绕过，否则永远读到旧的一天。
+    let total = 0
+    let any = false
+    let end = today
+    for (let i = 0; i < 6 && end >= floor; i += 1) {
+      const res = await fetch(`https://api.npmjs.org/downloads/point/2015-01-01:${end}/${pkg}?t=${Date.now()}`, {
+        signal: AbortSignal.timeout(15000), headers: { accept: 'application/json', 'cache-control': 'no-cache' }
+      })
+      if (!res.ok) break
+      const json = await res.json()
+      const value = Number(json.downloads)
+      if (Number.isFinite(value)) { total += value; any = true }
+      const start = str(json.start)
+      if (!start || start <= floor) break
+      const prev = new Date(Date.parse(start + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
+      if (prev >= end) break
+      end = prev
+    }
+    if (!any) throw new Error('no downloads data')
+    npmTotalCache.set(pkg, { at: Date.now(), value: total })
+    return total
   } catch {
     npmTotalCache.set(pkg, { at: Date.now(), value: null })
     return null
   }
 }
-
 // npm 发布状态：true = 有；false = 明确 404；null = 没查成（网络/限流），不能当成“没发布”
 const npmStateCache = new Map()
 async function npmRegistryProbe(name) {
@@ -1463,7 +1488,7 @@ async function fillDaily(store, pkg, days) {
   if (list.length) {
     const from = list[0]
     try {
-      const res = await fetch(`https://api.npmjs.org/downloads/range/${from}:${end}/${name}`, {
+      const res = await fetch(`https://api.npmjs.org/downloads/range/${from}:${end}/${name}?t=${Date.now()}`, {
         signal: AbortSignal.timeout(20000), headers: { accept: 'application/json' }
       })
       if (!res.ok) throw new Error('HTTP ' + res.status)
@@ -1515,7 +1540,7 @@ async function firstDayFor(listed) {
   const hit = firstDayCache.get(key)
   if (hit && Date.now() - hit.at < 60 * 60 * 1000) return hit.data
   try {
-    const res = await fetch(`https://api.npmjs.org/downloads/point/${date}:${date}/${name}`, {
+    const res = await fetch(`https://api.npmjs.org/downloads/point/${date}:${date}/${name}?t=${Date.now()}`, {
       signal: AbortSignal.timeout(15000), headers: { accept: 'application/json' }
     })
     if (!res.ok) throw new Error('HTTP ' + res.status)
