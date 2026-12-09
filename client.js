@@ -1401,10 +1401,20 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                         showToast('备注已保存')
                       }
                     }, '保存备注'),
+                    h('button', {
+                      className: 'ps-btn',
+                      disabled: busy,
+                      title: '改市场页的描述 / 关键词 / 图标：编辑 market yml 并提一次 PR（合并 + 目录重建后生效）',
+                      onClick: async () => {
+                        const res = await act('readMarketEntry', { path: plugin.path })
+                        if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                      }
+                    }, '提市场 PR'),
                     plugin.repo
                       ? h('button', {
                           className: 'ps-btn',
                           disabled: busy,
+                          title: 'npm：发一个新版本包，内容 = files 白名单（代码 / README / 图标 / 截图 / 脚本），不含 data、不含 backup。\nGitHub：把整个仓库推一遍（代码、README、docs/screenshots、market/*.yml）。',
                           onClick: async () => {
                             setRepublishError('')
                             setRepublish({ plugin, check: null, checking: true })
@@ -1430,17 +1440,6 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                             runSuggest(plugin.path)
                           }
                         }, '为它建发布任务')
-                  ),
-                  h('div', { className: 'ps-row', style: { marginTop: 8 } },
-                    h('span', { className: 'ps-label' }, '市场条目'),
-                    h('button', {
-                      className: 'ps-btn', disabled: busy,
-                      onClick: async () => {
-                        const res = await act('readMarketEntry', { path: plugin.path })
-                        if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
-                      }
-                    }, '提市场 PR'),
-                    h('span', { className: 'ps-hint' }, '改市场页的描述 / 关键词 / 图标，然后提一次 PR；合并 + 目录重建后生效')
                   ),
                   plugin.name === '@zhangxij/dsh-plugin-studio' || plugin.name.startsWith('@deepseek-ai/')
                     ? null
