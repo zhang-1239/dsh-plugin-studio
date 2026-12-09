@@ -19,7 +19,7 @@ import seed from './seed.js'
 import { readGuides } from './guide.js'
 
 const ROUTE = '/plugin-studio'
-const MAX_BODY_BYTES = 256 * 1024
+const MAX_BODY_BYTES = 2 * 1024 * 1024
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MARKET_STATES = ['none', 'pr', 'merged', 'live', 'rejected']
 const MAX_CHILDREN = 200
@@ -2718,6 +2718,98 @@ function makeActions(ctx, dataDir, hooks = {}) {
       if (!text.trim()) throw bad('市场条目不能为空')
       writeFileSync(file, text, 'utf8')
       return { state, result: { ok: true, file, size: text.length } }
+    },
+
+    // 一次读齐「条目 yml + README + 截图清单」，给「修改市场信息」弹窗用
+    readMarketBundle(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      if (!path) throw bad('缺少插件路径')
+      const pkg = readJsonFile(join(path, 'package.json')) || {}
+      const repo = normalizeRepo(pkg.repository).split('/').pop() || String(pkg.name || '').split('/').pop()
+      const owner = str(state.settings.githubOwner)
+      const expected = owner && repo ? join(path, 'market', owner + '__' + repo + '.yml') : ''
+      let ymlFile = expected
+      if (!ymlFile || !existsSync(ymlFile)) {
+        try {
+          const list = readdirSync(join(path, 'market')).filter((name) => /\.ya?ml$/i.test(name))
+          if (list.length === 1) ymlFile = join(path, 'market', list[0])
+        } catch { /* 没有 market 目录 */ }
+      }
+      const yml = ymlFile && existsSync(ymlFile) ? readFileSync(ymlFile, 'utf8') : ''
+      const readmeFile = join(path, 'README.md')
+      const readme = existsSync(readmeFile) ? readFileSync(readmeFile, 'utf8') : ''
+      const shots = readJsonFile(join(path, 'screenshots.json'))
+      const shotsDir = join(path, 'docs', 'screenshots')
+      let files = []
+      try {
+        files = readdirSync(shotsDir)
+          .filter((name) => /\.(png|jpe?g|webp)$/i.test(name))
+          .map((name) => ({ name, size: statSync(join(shotsDir, name)).size }))
+      } catch { /* 没有截图目录 */ }
+      return {
+        state,
+        result: {
+          exists: Boolean(yml),
+          ymlFile: ymlFile || '',
+          yml,
+          readmeFile,
+          readme,
+          screenshotsFile: join(path, 'screenshots.json'),
+          screenshots: Array.isArray(shots) ? shots : [],
+          files
+        }
+      }
+    },
+    saveMarketBundle(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      if (!path) throw bad('缺少插件路径')
+      const ymlText = str(payload?.yml)
+      const readmeText = str(payload?.readme)
+      const ymlFile = resolve(str(payload?.ymlFile).trim())
+      if (ymlText && (!ymlFile || !String(ymlFile).startsWith(resolve(join(path, 'market')) + sep))) {
+        throw bad('市场条目必须在插件的 market/ 目录下')
+      }
+      if (ymlText) writeFileSync(ymlFile, ymlText, 'utf8')
+      const readmeFile = join(path, 'README.md')
+      if (readmeText !== undefined && readmeText !== null && String(readmeText).trim()) writeFileSync(readmeFile, String(readmeText), 'utf8')
+      return { state, result: { ok: true, yml: ymlText.length, readme: readmeText ? String(readmeText).length : 0 } }
+    },
+    // 粘贴/上传一张截图：写到 docs/screenshots/<name> 并更新 screenshots.json
+    saveScreenshot(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      const name = String(str(payload?.name).trim() || '').replace(/[^A-Za-z0-9._-]/g, '-')
+      const data = str(payload?.data)
+      if (!path) throw bad('缺少插件路径')
+      if (!name) throw bad('缺少文件名')
+      if (!/\.(png|jpe?g|webp)$/i.test(name)) throw bad('截图只支持 png / jpg / webp')
+      const match = /^data:image\/[a-z0-9.+-]+;base64,(.+)$/i.exec(data)
+      if (!match) throw bad('截图数据格式不对（需要 data:image/...;base64,...）')
+      const buffer = Buffer.from(match[1], 'base64')
+      if (!buffer.length) throw bad('截图是空的')
+      if (buffer.length > 3 * 1024 * 1024) throw bad('截图太大了（上限 3 MB）')
+      const dir = join(path, 'docs', 'screenshots')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, name), buffer)
+      const shotsFile = join(path, 'screenshots.json')
+      const current = readJsonFile(shotsFile)
+      const list = Array.isArray(current) ? current.slice() : []
+      const rel = 'docs/screenshots/' + name
+      if (!list.includes(rel)) list.push(rel)
+      writeFileSync(shotsFile, JSON.stringify(list, null, 2) + '\n', 'utf8')
+      return { state, result: { ok: true, name, size: buffer.length, screenshots: list } }
+    },
+    deleteScreenshot(state, payload) {
+      const path = resolve(str(payload?.path).trim())
+      const name = String(str(payload?.name).trim() || '').replace(/[^A-Za-z0-9._-]/g, '-')
+      if (!path || !name) throw bad('缺少插件路径或文件名')
+      const file = join(path, 'docs', 'screenshots', name)
+      if (existsSync(file)) rmSync(file, { force: true })
+      const shotsFile = join(path, 'screenshots.json')
+      const current = readJsonFile(shotsFile)
+      const rel = 'docs/screenshots/' + name
+      const list = Array.isArray(current) ? current.filter((item) => item !== rel) : []
+      writeFileSync(shotsFile, JSON.stringify(list, null, 2) + '\n', 'utf8')
+      return { state, result: { ok: true, screenshots: list } }
     },
 
     // 让 AI 按用户给的方向改写 market yml 的描述（中文 + 英文），关键词自然写进去

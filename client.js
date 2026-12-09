@@ -531,6 +531,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const [runResult, setRunResult] = useState(null)
       const [marketEntry, setMarketEntry] = useState(null)
       const [marketDirections, setMarketDirections] = useState('')
+      const [marketTab, setMarketTab] = useState('yml')
       const [cred, setCred] = useState({ npm: '', github: '', target: '' })
       const [scanning, setScanning] = useState(false)
       const [suggestion, setSuggestion] = useState(null)
@@ -910,6 +911,15 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         }
       }
 
+      const readAsDataUrl = (file) => new Promise((resolve) => {
+        try {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result || ''))
+          reader.onerror = () => resolve('')
+          reader.readAsDataURL(file)
+        } catch { resolve('') }
+      })
+
       const runSuggest = async (path) => {
         if (!path) {
           setSuggestion(null)
@@ -1186,8 +1196,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('button', {
                   className: 'ps-btn', style: { marginTop: 4 }, disabled: busy,
                   onClick: async () => {
-                    const res = await act('readMarketEntry', { path: release.path })
-                    if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                    const res = await act('readMarketBundle', { path: release.path })
+                    if (res && res.result) { setMarketTab('yml'); setMarketEntry(Object.assign({ plugin }, res.result)) }
                   }
                 }, '查看 / 编辑市场条目（关键词）'))
             : null,
@@ -1404,12 +1414,12 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                     h('button', {
                       className: 'ps-btn',
                       disabled: busy,
-                      title: '改市场页的描述 / 关键词 / 图标：编辑 market yml 并提一次 PR（合并 + 目录重建后生效）',
+                      title: '改市场页的信息：条目（描述/关键词/图标）走 PR；截图和 README 走 GitHub 推送；都要等目录重建',
                       onClick: async () => {
-                        const res = await act('readMarketEntry', { path: plugin.path })
-                        if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                        const res = await act('readMarketBundle', { path: plugin.path })
+                        if (res && res.result) { setMarketTab('yml'); setMarketEntry(Object.assign({ plugin }, res.result)) }
                       }
-                    }, '提市场 PR'),
+                    }, '修改市场信息'),
                     plugin.repo
                       ? h('button', {
                           className: 'ps-btn',
@@ -1718,8 +1728,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                       h('button', {
                         className: 'ps-btn', disabled: busy,
                         onClick: async () => {
-                          const res = await act('readMarketEntry', { path: release.path })
-                          if (res && res.result) setMarketEntry(Object.assign({ plugin }, res.result))
+                          const res = await act('readMarketBundle', { path: release.path })
+                          if (res && res.result) { setMarketTab('yml'); setMarketEntry(Object.assign({ plugin }, res.result)) }
                         }
                       }, '查看 / 编辑市场条目（关键词）'),
                       h('span', { className: 'ps-hint' }, '描述决定市场里能不能被搜到；提交后再改要重新提 PR（从第 7 步重走）'))
@@ -2577,26 +2587,35 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
 
       const marketEntryModal = marketEntry
         ? h(Modal, {
-            title: '市场条目：' + marketEntry.plugin.name,
-            width: 760,
+            title: '修改市场信息：' + marketEntry.plugin.name,
+            width: 860,
             onClose: () => setMarketEntry(null),
             footer: [
               h('button', { key: 'cancel', className: 'ps-btn', onClick: () => setMarketEntry(null) }, '关闭'),
               h('button', {
-                key: 'save', className: 'ps-btn primary', disabled: busy,
+                key: 'save', className: 'ps-btn', disabled: busy,
                 onClick: async () => {
-                  const res = await act('saveMarketEntry', { path: marketEntry.plugin.path, file: marketEntry.file, text: marketEntry.text })
+                  const res = await act('saveMarketBundle', {
+                    path: marketEntry.plugin.path,
+                    yml: marketEntry.yml,
+                    ymlFile: marketEntry.ymlFile,
+                    readme: marketEntry.readme
+                  })
                   if (res) {
-                    showToast('市场条目已保存（还没提 PR，市场不会变）')
+                    showToast('已保存到本地（条目 / README）；截图是即时保存的。提 PR / 推 GitHub 后才对外生效')
                     setMarketEntry(null)
                   }
                 }
               }, '保存'),
               h('button', {
-                key: 'pr', className: 'ps-btn', disabled: busy,
-                title: '保存并提一次市场 PR；合并 + 目录重建后市场才更新',
+                key: 'pr', className: 'ps-btn primary', disabled: busy,
+                title: '保存条目并提一次市场 PR；合并 + 目录重建后市场页更新',
                 onClick: async () => {
-                  const saved = await act('saveMarketEntry', { path: marketEntry.plugin.path, file: marketEntry.file, text: marketEntry.text })
+                  const saved = await act('saveMarketBundle', {
+                    path: marketEntry.plugin.path,
+                    yml: marketEntry.yml,
+                    ymlFile: marketEntry.ymlFile
+                  })
                   if (!saved) return
                   const res = await act('submitMarketEntry', { path: marketEntry.plugin.path })
                   if (res && res.result) {
@@ -2608,7 +2627,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                       text: res.result.ok
                         ? (res.result.manual
                             ? '分支和 yml 已经推好，但没自动开 PR。打开链接点一次 Create pull request：\n' + (res.result.compareUrl || '')
-                            : 'PR #' + res.result.number + (res.result.existing ? '（已存在，文件已更新）' : '') + '\n' + (res.result.prUrl || ''))
+                            : 'PR #' + res.result.number + (res.result.exists ? '（已存在，文件已更新）' : '') + '\n' + (res.result.prUrl || ''))
                         : (res.result.error || '')
                     })
                   }
@@ -2617,33 +2636,108 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             ]
           },
             h('div', { className: 'ps-hint', style: { marginBottom: 6 } }, marketEntry.hint || ''),
-            h('div', { className: 'ps-hint', style: { marginBottom: 4 } }, '文件：' + marketEntry.file),
-            h('div', { className: 'ps-row', style: { margin: '6px 0' } },
-              h('input', {
-                className: 'ps-input', style: { flex: 1 },
-                placeholder: '让 AI 往哪些方向改，例如：突出成本预览；加上「适合长期持有」；把关键词写进描述',
-                value: marketDirections,
-                onChange: (e) => setMarketDirections(e.target.value)
-              }),
-              h('button', {
-                className: 'ps-btn', disabled: busy,
-                onClick: async () => {
-                  const res = await act('polishMarketEntry', { text: marketEntry.text, directions: marketDirections })
-                  if (res && res.result && res.result.text) {
-                    setMarketEntry(Object.assign({}, marketEntry, { text: res.result.text }))
-                    showToast('AI 改好了一版，检查后保存或提 PR')
-                  }
-                }
-              }, 'AI 按方向改一版')
-            ),
-            marketEntry.exists === false
-              ? h('div', { className: 'ps-banner todo' }, '这个目录里没有 market/*.yml，先保存会失败；先把仓库建好再回来编辑。')
-              : h('textarea', {
-                  className: 'ps-input',
-                  style: { width: '100%', height: 360, fontFamily: 'ui-monospace,Consolas,monospace', fontSize: 12, lineHeight: 1.5 },
-                  value: marketEntry.text,
-                  onChange: (e) => setMarketEntry(Object.assign({}, marketEntry, { text: e.target.value }))
-                })
+            h('div', { className: 'ps-tabs', style: { marginBottom: 8 } },
+              [['yml', '条目（描述 / 关键词 / 图标）'], ['shots', '截图'], ['readme', 'README']].map(([key, label]) =>
+                h('button', {
+                  key, className: 'ps-tab' + (marketTab === key ? ' active' : ''),
+                  onClick: () => setMarketTab(key)
+                }, label))),
+            marketTab === 'yml'
+              ? h('div', null,
+                  h('div', { className: 'ps-row', style: { margin: '6px 0' } },
+                    h('input', {
+                      className: 'ps-input', style: { flex: 1 },
+                      placeholder: '让 AI 往哪些方向改，例如：突出成本预览；加上「适合长期持有」；把关键词写进描述',
+                      value: marketDirections,
+                      onChange: (e) => setMarketDirections(e.target.value)
+                    }),
+                    h('button', {
+                      className: 'ps-btn', disabled: busy,
+                      onClick: async () => {
+                        const res = await act('polishMarketEntry', { text: marketEntry.yml, directions: marketDirections })
+                        if (res && res.result && res.result.text) {
+                          setMarketEntry(Object.assign({}, marketEntry, { yml: res.result.text }))
+                          showToast('AI 改好了一版，检查后保存或提 PR')
+                        }
+                      }
+                    }, 'AI 按方向改一版')),
+                  marketEntry.exists === false
+                    ? h('div', { className: 'ps-banner todo' }, '这个目录里没有 market/*.yml，先建仓库/走一次发布任务再回来编辑。')
+                    : h('textarea', {
+                        className: 'ps-input',
+                        style: { width: '100%', height: 320, fontFamily: 'ui-monospace,Consolas,monospace', fontSize: 12, lineHeight: 1.5 },
+                        value: marketEntry.yml,
+                        onChange: (e) => setMarketEntry(Object.assign({}, marketEntry, { yml: e.target.value }))
+                      }))
+              : null,
+            marketTab === 'readme'
+              ? h('div', null,
+                  h('div', { className: 'ps-hint', style: { marginBottom: 6 } },
+                    'README 是市场页详情正文（功能 / 用法 / 隐私）。保存后要推 GitHub（「再次发布」里那半边），目录重建后市场页更新；不影响卡片摘要和搜索。'),
+                  h('textarea', {
+                    className: 'ps-input',
+                    style: { width: '100%', height: 380, fontFamily: 'ui-monospace,Consolas,monospace', fontSize: 12, lineHeight: 1.5 },
+                    value: marketEntry.readme,
+                    onChange: (e) => setMarketEntry(Object.assign({}, marketEntry, { readme: e.target.value }))
+                  }))
+              : null,
+            marketTab === 'shots'
+              ? h('div', null,
+                  h('div', { className: 'ps-hint', style: { marginBottom: 6 } },
+                    '截图存在仓库的 docs/screenshots/ 并写进 screenshots.json；市场卡片从仓库读。保存后要推 GitHub 并等目录重建。'),
+                  h('div', {
+                    tabIndex: 0,
+                    style: { border: '1px dashed #cbd5e1', borderRadius: 8, padding: '18px 12px', textAlign: 'center', color: '#667085', marginBottom: 8, outline: 'none' },
+                    onPaste: async (e) => {
+                      const items = e.clipboardData ? Array.from(e.clipboardData.items) : []
+                      for (const item of items) {
+                        if (!item.type.startsWith('image/')) continue
+                        const file = item.getAsFile()
+                        if (!file) continue
+                        const data = await readAsDataUrl(file)
+                        const res = await act('saveScreenshot', { path: marketEntry.plugin.path, name: 'shot-' + Date.now() + '.png', data })
+                        if (res) {
+                          const bundle = await act('readMarketBundle', { path: marketEntry.plugin.path })
+                          if (bundle) setMarketEntry(Object.assign({}, marketEntry, bundle.result))
+                          showToast('截图已保存（还没推 GitHub）')
+                        }
+                      }
+                    }
+                  }, '点这里，然后 Ctrl+V 粘贴截图（也可以选择文件）'),
+                  h('div', { className: 'ps-row', style: { marginBottom: 8 } },
+                    h('input', {
+                      type: 'file', accept: 'image/*', multiple: true,
+                      onChange: async (e) => {
+                        const files = Array.from(e.target.files || [])
+                        for (const file of files) {
+                          const data = await readAsDataUrl(file)
+                          const safe = file.name.replace(/[^A-Za-z0-9._-]/g, '-')
+                          const res = await act('saveScreenshot', { path: marketEntry.plugin.path, name: safe, data })
+                          if (!res) continue
+                        }
+                        if (files.length) {
+                          const bundle = await act('readMarketBundle', { path: marketEntry.plugin.path })
+                          if (bundle) setMarketEntry(Object.assign({}, marketEntry, bundle.result))
+                          showToast('截图已保存（还没推 GitHub）')
+                        }
+                      }
+                    })),
+                  h('div', null, (marketEntry.files || []).map((f) => h('div', { key: f.name, className: 'ps-row', style: { marginTop: 4 } },
+                    h('span', { className: 'ps-mono', style: { flex: 1 } }, f.name),
+                    h('span', { className: 'ps-hint' }, Math.round((f.size || 0) / 1024) + ' KB'),
+                    h('button', {
+                      className: 'ps-linkbtn', disabled: busy,
+                      onClick: async () => {
+                        const res = await act('deleteScreenshot', { path: marketEntry.plugin.path, name: f.name })
+                        if (res) {
+                          const bundle = await act('readMarketBundle', { path: marketEntry.plugin.path })
+                          if (bundle) setMarketEntry(Object.assign({}, marketEntry, bundle.result))
+                          showToast('已删除 ' + f.name + '（还没推 GitHub）')
+                        }
+                      }
+                    }, '删除'))),
+                  (marketEntry.files || []).length ? null : h('div', { className: 'ps-hint' }, '还没有截图；粘贴或选择文件后会出现在这里')))
+              : null
           )
         : null
 
