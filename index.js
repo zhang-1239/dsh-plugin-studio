@@ -1254,39 +1254,81 @@ async function npmVersionPublishedAt(name, version) {
 
 // npm 总下载量：每天更新一次，比市场快照新；缓存 10 分钟
 const npmTotalCache = new Map()
+// 全局按 ~250ms 一个请求排队：并发刷新时别把 npm 接口打到 429
+let npmGate = Promise.resolve()
+let npmLastAt = 0
+function npmThrottle() {
+  const run = async () => {
+    const wait = 250 - (Date.now() - npmLastAt)
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    npmLastAt = Date.now()
+  }
+  const next = npmGate.then(run, run)
+  npmGate = next.catch(() => {})
+  return next
+}
+
+const npmCreatedCache = new Map()
+async function npmCreatedAt(pkg) {
+  const hit = npmCreatedCache.get(pkg)
+  if (hit && Date.now() - hit.at < 6 * 60 * 60 * 1000) return hit.value
+  try {
+    await npmThrottle()
+    const res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg) + '?t=' + Date.now(), {
+      signal: AbortSignal.timeout(15000), headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' }
+    })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const json = await res.json()
+    const value = str(json?.time?.created).slice(0, 10)
+    npmCreatedCache.set(pkg, { at: Date.now(), value })
+    return value
+  } catch {
+    npmCreatedCache.set(pkg, { at: Date.now(), value: '' })
+    return ''
+  }
+}
+
+async function npmDownloadsJson(url) {
+  let last = null
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      await npmThrottle()
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(15000), headers: { accept: 'application/json', 'cache-control': 'no-cache' }
+      })
+      if (res.status === 429) {
+        last = new Error('HTTP 429')
+        await new Promise((resolve) => setTimeout(resolve, 1500 * (i + 1)))
+        continue
+      }
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      return await res.json()
+    } catch (error) {
+      last = error
+    }
+  }
+  throw last || new Error('npm downloads failed')
+}
+
 async function npmTotalDownloads(name) {
   const pkg = str(name)
   if (!pkg) return null
   const hit = npmTotalCache.get(pkg)
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.value
-  // 先拿包的创建时间：创建之后的下载才算数，也能避免从 2015 年无意义地翻页
-  let created = ''
-  try {
-    const meta = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg) + '?t=' + Date.now(), {
-      signal: AbortSignal.timeout(15000), headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' }
-    })
-    if (meta.ok) {
-      const json = await meta.json()
-      created = str(json?.time?.created).slice(0, 10)
-    }
-  } catch { /* 拿不到就按 2015 年起算，但下面最多补 6 段 */ }
+  // 单次 point 查询最多约 18 个月；从包的创建时间起算，按返回的 start 一段段往前补，才是真正的合计。
+  // 接口走 CDN 会缓存，必须带时间戳绕过，否则永远读到旧的一天。
+  const created = await npmCreatedAt(pkg)
   try {
     const today = new Date().toISOString().slice(0, 10)
     const floor = /^\d{4}-\d{2}-\d{2}$/.test(created) ? created : '2015-01-01'
-    // npm 的 point 接口单次最多约 18 个月；按返回的 start 往前补。
-    // 接口走 CDN 会缓存，必须带时间戳绕过，否则永远读到旧的一天。
     let total = 0
     let any = false
     let end = today
     for (let i = 0; i < 6 && end >= floor; i += 1) {
-      const res = await fetch(`https://api.npmjs.org/downloads/point/2015-01-01:${end}/${pkg}?t=${Date.now()}`, {
-        signal: AbortSignal.timeout(15000), headers: { accept: 'application/json', 'cache-control': 'no-cache' }
-      })
-      if (!res.ok) break
-      const json = await res.json()
-      const value = Number(json.downloads)
+      const json = await npmDownloadsJson(`https://api.npmjs.org/downloads/point/2015-01-01:${end}/${pkg}?t=${Date.now()}`)
+      const value = Number(json?.downloads)
       if (Number.isFinite(value)) { total += value; any = true }
-      const start = str(json.start)
+      const start = str(json?.start)
       if (!start || start <= floor) break
       const prev = new Date(Date.parse(start + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
       if (prev >= end) break
@@ -1299,8 +1341,7 @@ async function npmTotalDownloads(name) {
     npmTotalCache.set(pkg, { at: Date.now(), value: null })
     return null
   }
-}
-// npm 发布状态：true = 有；false = 明确 404；null = 没查成（网络/限流），不能当成“没发布”
+}// npm 发布状态：true = 有；false = 明确 404；null = 没查成（网络/限流），不能当成“没发布”
 const npmStateCache = new Map()
 async function npmRegistryProbe(name) {
   const pkg = str(name)
@@ -1771,6 +1812,7 @@ function makeActions(ctx, dataDir, hooks = {}) {
       }
       const github = await probeGithubRepo(token, plugin, state.settings)
       if (github.ok !== null) hits += 1
+      const prevStats = isObject(prevPlugins[plugin.path]) ? prevPlugins[plugin.path] : {}
       const row = {
         npmPublished,
         npmNote,
@@ -1784,7 +1826,11 @@ function makeActions(ctx, dataDir, hooks = {}) {
         try {
           const total = await npmTotalDownloads(pkg)
           if (total != null) row.liveDownloads = total
-        } catch { /* 拉不到就留空 */ }
+          else if (typeof prevStats.liveDownloads === 'number') row.liveDownloads = prevStats.liveDownloads
+        } catch {
+          // 查失败（限流/断网）就保留上一次的数，别让表格里的数字忽然掉下去
+          if (typeof prevStats.liveDownloads === 'number') row.liveDownloads = prevStats.liveDownloads
+        }
       }
       if (listed) {
         const prev = isObject(prevPlugins[plugin.path]) ? prevPlugins[plugin.path] : {}
