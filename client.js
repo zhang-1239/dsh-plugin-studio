@@ -1316,14 +1316,15 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 listedMode ? h('td', null, listed
                   ? (() => {
                       // 只认 npm 接口（我们的约定）：接口最近一两天会先给 0、之后回填，所以数字会自己追上来。
+                      // 只认 npm 接口；查不到就显示 —（市场目录的数只在悬停里提一句，不拿来顶替）
                       const live = listed.liveDownloads
                       const snap = listed.downloads
-                      const total = live != null ? live : snap
+                      const total = live != null ? live : null
                       const title = live != null
-                        ? 'npm 下载量（接口实时）：' + live + (snap != null ? '；市场目录 ' + snap + '（仅供参考，口径不同）' : '')
+                        ? 'npm 下载量（接口实时）：' + live + (snap != null ? '；市场目录 ' + snap + '（仅供参考）' : '')
                         : listed.synthetic
                           ? '市场快照里还没有这条；点 ⟳ 后显示 npm 统计'
-                          : '市场快照'
+                          : 'npm 下载量查询失败（限流/断网）；点 ⟳ 重试；市场目录的数仅供参考'
                       return h('span', { title }, total != null ? String(total) + ' 次' : '—')
                     })()
                   : '—') : null,

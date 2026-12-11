@@ -1275,7 +1275,7 @@ async function npmCreatedAt(pkg) {
   try {
     await npmThrottle()
     const res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(pkg) + '?t=' + Date.now(), {
-      signal: AbortSignal.timeout(15000), headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' }
+      signal: AbortSignal.timeout(15000), headers: { accept: 'application/json', 'cache-control': 'no-cache' }
     })
     if (!res.ok) throw new Error('HTTP ' + res.status)
     const json = await res.json()
