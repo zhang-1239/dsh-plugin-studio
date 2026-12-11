@@ -1315,9 +1315,12 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 listedMode ? h('td', null, listed ? listed.added : '—') : null,
                 listedMode ? h('td', null, listed
                   ? (() => {
-                      const total = listed.liveDownloads != null ? listed.liveDownloads : listed.downloads
-                      const title = listed.liveDownloads != null
-                        ? 'npm 统计（每日更新）' + (listed.downloads != null ? '；市场快照 ' + listed.downloads + ' 次' : '')
+                      // npm 接口的日数据回填会滞后 1–2 天；市场目录每天重建，通常更新。取两者较大的（更新的）那个。
+                      const live = listed.liveDownloads
+                      const snap = listed.downloads
+                      const total = live != null && snap != null ? Math.max(live, snap) : (live != null ? live : snap)
+                      const title = (live != null || snap != null)
+                        ? 'npm 下载量：' + (live != null ? '接口 ' + live : '—') + (snap != null ? '；市场目录 ' + snap : '') + '（取较新的）'
                         : listed.synthetic
                           ? '市场快照里还没有这条；点 ⟳ 后显示 npm 统计'
                           : '市场快照'
