@@ -4189,7 +4189,7 @@ export function apply(ctx, config) {
     }
   }
 
-  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: ROUTE, handler }))
+  ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: ROUTE, handler, auth: 'anonymous' }))
   ctx.logger?.info?.(`plugin-studio: data dir ${dataDir}`)
 }
 
