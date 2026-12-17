@@ -3610,6 +3610,56 @@ function makeActions(ctx, dataDir, hooks = {}) {
       return state
     },
 
+    // 最近发布时间 / 最近发布记录：npm 版本时间 + GitHub 最近提交
+    async releaseHistory(state, payload) {
+      if (!state.settings.network) throw bad('联网是关闭的，先到「设置」里打开')
+      const path = resolve(str(payload?.path).trim())
+      if (!path) throw bad('缺少插件路径')
+      const pkg = readJsonFile(join(path, 'package.json')) || {}
+      const name = str(pkg.name)
+      const owner = str(state.settings.githubOwner)
+      const repo = normalizeRepo(pkg.repository).split('/').pop()
+      const out = { npm: null, github: null }
+      if (name && !name.startsWith('@local/')) {
+        try {
+          const res = await fetch('https://registry.npmjs.org/' + encodeURIComponent(name) + '?t=' + Date.now(), {
+            signal: AbortSignal.timeout(20000), headers: { accept: 'application/json', 'cache-control': 'no-cache' }
+          })
+          if (res.ok) {
+            const json = await res.json()
+            const time = isObject(json.time) ? json.time : {}
+            const recent = Object.keys(time)
+              .filter((key) => /^\d+\.\d+\.\d+/.test(key))
+              .map((version) => ({ version, at: str(time[version]) }))
+              .filter((row) => row.at)
+              .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+              .slice(0, 6)
+            out.npm = { latest: str(json['dist-tags']?.latest), recent }
+          }
+        } catch { /* 查不到就留空 */ }
+      }
+      if (owner && repo) {
+        try {
+          let token = ''
+          try {
+            const record = await ctx.get('credentials')?.readRecord(GITHUB_TOKEN_KEY)
+            if (record?.kind === 'api-key') token = str(record.key)
+          } catch { /* 没有 token 就匿名查 */ }
+          const list = await githubCall(token, `/repos/${owner}/${repo}/commits?per_page=6`)
+          if (Array.isArray(list)) {
+            out.github = list
+              .map((row) => ({
+                sha: str(row.sha).slice(0, 7),
+                at: str(row.commit?.author?.date || row.commit?.committer?.date || ''),
+                message: str(row.commit?.message).split('\n')[0].slice(0, 80)
+              }))
+              .filter((row) => row.sha)
+          }
+        } catch { /* 仓库查不到就留空 */ }
+      }
+      return { state, result: { name, npm: out.npm, github: out.github } }
+    },
+
     async checkNpm(state, payload) {
       if (!state.settings.network) throw bad('联网检查是关闭的，先到「设置」里打开')
       const profile = profileSnapshot()

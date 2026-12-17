@@ -520,6 +520,23 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
       const ideaSaveTimer = useRef(null)
       const [taskId, setTaskId] = useState('')
       const [expanded, setExpanded] = useState('')
+      const [releaseHistory, setReleaseHistory] = useState({})
+    const loadReleaseHistory = (path) => {
+        if (releaseHistory[path]) return
+        setReleaseHistory((cur) => Object.assign({}, cur, { [path]: { loading: true } }))
+        post('releaseHistory', { path }).then((res) => {
+          setReleaseHistory((cur) => Object.assign({}, cur, { [path]: { loading: false, data: res.result || {} } }))
+        }).catch((e) => {
+          setReleaseHistory((cur) => Object.assign({}, cur, { [path]: { loading: false, error: String((e && e.message) || e) } }))
+        })
+      }
+    const toggleExpanded = (plugin, open) => {
+        if (open) { setExpanded(''); return }
+        setExpanded(plugin.path)
+        loadReleaseHistory(plugin.path)
+      }
+
+
       const [noteDraft, setNoteDraft] = useState({})
       const [settingsOpen, setSettingsOpen] = useState(false)
       const [wizardOpen, setWizardOpen] = useState(false)
@@ -1253,7 +1270,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             const busyRelease = releases.some((row) => row.path === plugin.path && row.steps.merge.status !== 'done')
             const repub = data.republish && data.republish.running && data.republish.path === plugin.path ? data.republish : null
             const cells = [
-              h('tr', { key: plugin.path, className: 'ps-click', onClick: () => setExpanded(open ? '' : plugin.path) },
+              h('tr', { key: plugin.path, className: 'ps-click', onClick: () => toggleExpanded(plugin, open) },
                 h('td', null,
                   h('div', { style: { fontWeight: 600 } }, panelLabel(plugin) || '—'),
                   plugin.panelId ? h('div', { className: 'ps-hint' }, plugin.panelId) : null),
@@ -1344,7 +1361,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                 h('td', { style: { whiteSpace: 'nowrap' } },
                   h('button', {
                     className: 'ps-linkbtn',
-                    onClick: (e) => { e.stopPropagation(); setExpanded(open ? '' : plugin.path) }
+                    onClick: (e) => { e.stopPropagation(); toggleExpanded(plugin, open) }
                   }, open ? '收起' : '展开')
                 ),
                 listedMode ? h('td', { style: { whiteSpace: 'nowrap' } },
@@ -1401,6 +1418,38 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                         h('code', { className: 'ps-mono' }, plugin.listed.install),
                         h('button', { className: 'ps-linkbtn', onClick: () => copy(plugin.listed.install, '安装命令已复制') }, '复制'))
                     : null,
+                  (() => {
+                    const info = releaseHistory[plugin.path]
+                    const data = info && info.data
+                    const records = []
+                    if (data) {
+                      for (const row of (data.npm && data.npm.recent) || []) records.push({ text: 'npm ' + row.version, at: row.at })
+                      for (const row of data.github || []) records.push({ text: 'GitHub ' + row.sha + (row.message ? ' · ' + row.message : ''), at: row.at })
+                    }
+                    records.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+                    const latestNpm = data && data.npm && data.npm.latest
+                    const latestNpmAt = data && data.npm && data.npm.recent && data.npm.recent.length ? data.npm.recent[0].at : ''
+                    const ghLatest = data && data.github && data.github.length ? data.github[0] : null
+                    const loading = Boolean(info && info.loading)
+                    const failed = Boolean(info && info.error)
+                    return [
+                      h('div', { key: 'release-latest', className: 'ps-row' },
+                        h('span', { className: 'ps-label' }, '最近发布时间'),
+                        h('span', { className: 'ps-hint' },
+                          loading ? '查询中…'
+                            : failed ? '查询失败：' + info.error
+                              : !data ? '—'
+                                : 'npm ' + (latestNpm || '—') + (latestNpmAt ? ' · ' + fmt(latestNpmAt) : '') + '；GitHub ' + (ghLatest ? ghLatest.sha + (ghLatest.at ? ' · ' + fmt(ghLatest.at) : '') : '—'))),
+                      h('div', { key: 'release-history', className: 'ps-row' },
+                        h('span', { className: 'ps-label' }, '最近发布记录'),
+                        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
+                          loading ? h('span', { className: 'ps-hint' }, '查询中…')
+                            : failed ? h('span', { className: 'ps-hint' }, '查询失败：' + info.error)
+                              : records.length
+                                ? records.slice(0, 8).map((row, index) => h('span', { key: index, className: 'ps-hint', style: { fontSize: 12 } }, row.text + (row.at ? ' · ' + fmt(row.at) : '')))
+                                : h('span', { className: 'ps-hint' }, '还没有发布记录')))
+                    ]
+                  })(),
                   h('div', { className: 'ps-row' },
                     h('span', { className: 'ps-label' }, '备注'),
                     h('input', {
