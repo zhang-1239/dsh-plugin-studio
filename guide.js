@@ -119,6 +119,7 @@ export const rules = [
   '仓库 About → Topics 必须有 dsh-plugin（市场收录的公开要求，工坊建仓时会自动加）。',
   'repository 必须指向真实仓库；包名与仓库名可以不同，发布后都不能改名。',
   '数据目录：环境变量 → 仓库内目录（仅开发）→ 用户目录；绝不写 node_modules。',
+  '数据层不上传：个人的持仓 / 策略 / 数据库 / 处理规则里的内置模板等只放数据目录，不进仓库；推送会自动跳过 data/、*.sqlite* / *.db*、state.json / theory.json / ai.json / local-templates.json、*.jsonl 等。',
   '端口不写死：ctx.webServer.register({ kind: "prefix", path }) 挂同源路由。',
   'HTTP 路由必须做 DSH 访问检查（ctx.connection.requestRejection）；只做同源校验不够，市场会记成安全披露。请求体设上限。',
   '客户端请求走 DSH 连接（ctx.connection.fetch / 带 access token），不要裸 fetch 自己的路由。',

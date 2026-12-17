@@ -1005,7 +1005,13 @@ function shouldSkipPushFile(name) {
   if (name === '.npmrc' || name.startsWith('.npmrc.')) return true
   if (name === '.env' || (name.startsWith('.env.') && name !== '.env.example')) return true
   if (name === '.DS_Store' || name === 'Thumbs.db') return true
-  return /\.(pem|key|p12|pfx|db|sqlite|sqlite3|log)$/i.test(name)
+  // 数据层一律不上传：数据库（含 -wal/-shm/-journal）、日志、增量文件
+  if (/\.(sqlite3?|db)(-(wal|shm|journal))?$/i.test(name)) return true
+  if (/\.(jsonl|ndjson|log)$/i.test(name)) return true
+  // 本地数据文件（持仓 / 理论库策略 / AI 记录 / 处理规则的内置模板）即使误放在插件根目录也不传；
+  // 备份变体（state.json.bak-xxx、state.json.backup-xxx.json）一并跳过。
+  if (/^(state|theory|ai|local-templates)\.json(\.|-|$)/i.test(name)) return true
+  return /\.(pem|key|p12|pfx)$/i.test(name)
 }
 
 function walkFiles(dir) {
