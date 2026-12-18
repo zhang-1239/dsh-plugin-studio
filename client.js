@@ -3001,6 +3001,15 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           )
         : null
 
+      const friendlyGithubError = (text) => {
+        const value = String(text || '')
+        if (/(?:->\s*)?40[08]\b/.test(value) && /<html|<!DOCTYPE|Bad Request/i.test(value)) {
+          const code = (value.match(/\b40[08]\b/) || ['400'])[0]
+          return 'GitHub 网络偶发失败（HTTP ' + code + '），不是权限问题；过一会儿再点一次「再次发布」重试即可。'
+        }
+        return value || '未知错误'
+      }
+
       const showRepublishOutcome = (out, bumpedTo) => {
         const bothSkipped = Boolean(out.github?.skipped && out.npm?.skipped)
         showToast(out.ok
@@ -3009,7 +3018,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
         const partText = (label, row) => {
           if (!row) return label + '：没走到'
           if (row.skipped) return label + '：已经是最新，跳过' + (row.note ? '（' + row.note + '）' : '')
-          if (row.ok === false) return label + '：失败 —— ' + (row.error || '未知错误')
+          if (row.ok === false) return label + '：失败 —— ' + (label === 'GitHub' ? friendlyGithubError(row.error) : (row.error || '未知错误'))
           if (label === 'npm') return 'npm：已发布 ' + (out.name || '') + '@' + (out.version || '') + '\n' + (row.output || '') + '\n' + (row.view || '')
           return 'GitHub：已推送 ' + (row.url || '') + '\ncommit ' + (row.commit || '') +
             '\nTopics: ' + ((row.topics || []).join(', ') || '—')
@@ -3057,6 +3066,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             const needBump = Boolean(check && check.published)
             const nextVersion = (check && check.nextVersion) || ''
             const checking = republish.checking === true
+            const preIssues = (check && Array.isArray(check.issues)) ? check.issues : []
+            const hasPreError = preIssues.some((item) => item.level === 'error')
             return h(Modal, {
               title: '再次发布：' + republish.plugin.name + ' · ' + republish.plugin.version,
               width: 620,
@@ -3083,6 +3094,10 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
             },
               h('div', { className: 'ps-kv' }, h('span', { className: 'k' }, '包名'), h('span', { className: 'v' }, republish.plugin.name + '@' + republish.plugin.version)),
               h('div', { className: 'ps-kv' }, h('span', { className: 'k' }, '目录'), h('span', { className: 'v ps-mono' }, republish.plugin.path)),
+              preIssues.length
+                ? h('div', { className: 'ps-banner ' + (hasPreError ? 'fail' : 'todo'), style: { marginTop: 10, whiteSpace: 'pre-wrap' } },
+                    '发布前检查：\n' + preIssues.map((item) => (item.level === 'error' ? '✗ ' : '! ') + item.text).join('\n'))
+                : null,
               checking
                 ? h('div', { className: 'ps-banner todo', style: { marginTop: 10 } }, '正在查 npm 上这个包已有的版本…')
                 : needBump

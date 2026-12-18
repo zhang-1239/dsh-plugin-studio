@@ -1080,6 +1080,26 @@ async function githubCall(token, path, init = {}) {
   return json
 }
 
+// 写请求重试：Git Data API 的 blob / tree / commit / ref 写入都是幂等的（重复执行不会产生重复提交）
+// 国内网络偶发 400（GitHub 返回 HTML 错误页）/ 5xx / 断连时自动重试几次
+async function githubWrite(token, path, init = {}) {
+  let lastError = null
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      return await githubCall(token, path, init)
+    } catch (error) {
+      lastError = error
+      const status = Number(error?.status || 0)
+      const message = String(error?.message ?? error)
+      const transient = !status || status === 408 || status === 429 || status >= 500 ||
+        (status === 400 && /Bad Request|<html|<!DOCTYPE/i.test(message))
+      if (!transient || i === 2) throw error
+      await delay(1200 * (i + 1))
+    }
+  }
+  throw lastError
+}
+
 // 市场收录的公开要求之一：仓库 About → Topics 要有 dsh-plugin
 async function ensureRepoTopic(token, owner, repo, topic) {
   let names = []
@@ -1694,22 +1714,22 @@ async function githubPush({ token, owner, repo, dir, message }) {
   const files = walkFiles(dir)
   const tree = []
   for (const file of files) {
-    const blob = await githubCall(token, `/repos/${owner}/${repo}/git/blobs`, {
+    const blob = await githubWrite(token, `/repos/${owner}/${repo}/git/blobs`, {
       method: 'POST',
       body: JSON.stringify({ content: readFileSync(file).toString('base64'), encoding: 'base64' })
     })
     tree.push({ path: relative(dir, file).split(sep).join('/'), mode: '100644', type: 'blob', sha: blob.sha })
   }
 
-  const newTree = await githubCall(token, `/repos/${owner}/${repo}/git/trees`, {
+  const newTree = await githubWrite(token, `/repos/${owner}/${repo}/git/trees`, {
     method: 'POST',
     body: JSON.stringify(baseTree ? { base_tree: baseTree, tree } : { tree })
   })
-  const commit = await githubCall(token, `/repos/${owner}/${repo}/git/commits`, {
+  const commit = await githubWrite(token, `/repos/${owner}/${repo}/git/commits`, {
     method: 'POST',
     body: JSON.stringify({ message, tree: newTree.sha, parents })
   })
-  await githubCall(token, `/repos/${owner}/${repo}/git/refs/heads/main`, {
+  await githubWrite(token, `/repos/${owner}/${repo}/git/refs/heads/main`, {
     method: 'PATCH', body: JSON.stringify({ sha: commit.sha })
   })
   let topics = []
@@ -1740,12 +1760,86 @@ registry=https://registry.npmjs.org/
   try {
     const pub = await runFile(npmCmd, ['publish', '--access', 'public', '--userconfig', rc], { cwd: dir, env, shell })
     const output = (pub.stdout + '\n' + pub.stderr).trim().slice(-6000)
-    if (pub.code !== 0) return { ok: false, output }
+    if (pub.code !== 0) {
+      // 版本已经发布过（常见于上一次另一半失败后重试）→ 视为跳过，不是失败
+      if (/You cannot publish over the previously published versions|previously published/i.test(output)) {
+        return { ok: true, skipped: true, output }
+      }
+      return { ok: false, output }
+    }
     const view = await runFile(npmCmd, ['view', str(pkg.name), 'version', 'repository.url', '--userconfig', rc], { env, shell })
     return { ok: true, output, view: (view.stdout || '').trim() }
   } finally {
     try { rmSync(rc, { force: true }) } catch { /* 已删 */ }
   }
+}
+
+function dshVersionParts(value) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(String(value || '').trim().replace(/^v/, ''))
+  if (!m) return null
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: m[4] ? m[4].split('.') : [] }
+}
+function compareDshBase(a, b) {
+  const l = [a.major, a.minor, a.patch]
+  const r = [b.major, b.minor, b.patch]
+  for (let i = 0; i < 3; i += 1) if (l[i] !== r[i]) return l[i] - r[i]
+  return 0
+}
+function compareDshPre(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if (i >= a.length) return -1
+    if (i >= b.length) return 1
+    const x = a[i]
+    const y = b[i]
+    if (x === y) continue
+    const xn = /^\d+$/.test(x)
+    const yn = /^\d+$/.test(y)
+    if (xn && yn) { const d = Number(x) - Number(y); if (d) return d; continue }
+    if (xn) return -1
+    if (yn) return 1
+    return x < y ? -1 : 1
+  }
+  return 0
+}
+function compareDshVersion(a, b) {
+  const left = dshVersionParts(a)
+  const right = dshVersionParts(b)
+  if (!left || !right) return 0
+  const base = compareDshBase(left, right)
+  if (base !== 0) return base
+  if (!left.pre.length && !right.pre.length) return 0
+  if (!left.pre.length) return 1
+  if (!right.pre.length) return -1
+  return compareDshPre(left.pre, right.pre)
+}
+function dshRangeSatisfies(range, version) {
+  const v = dshVersionParts(version)
+  if (!v) return true
+  return String(range).split('||').map((part) => part.trim()).filter(Boolean).some((part) => {
+    if (part.startsWith('^')) {
+      const base = dshVersionParts(part.slice(1))
+      if (!base) return false
+      if (v.pre.length) {
+        if (!base.pre.length) return false
+        if (v.major !== base.major || v.minor !== base.minor || v.patch !== base.patch) return false
+      }
+      if (compareDshVersion(version, part.slice(1)) < 0) return false
+      if (base.major > 0) return v.major === base.major
+      if (base.minor > 0) return v.major === 0 && v.minor === base.minor
+      return v.major === 0 && v.minor === 0 && v.patch === base.patch
+    }
+    return compareDshVersion(version, part) === 0
+  })
+}
+function currentDshVersion() {
+  try {
+    const dir = process.env.DSH_INSTALL_DIR
+    if (dir) {
+      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      if (pkg?.version) return String(pkg.version)
+    }
+  } catch { /* 拿不到就不检查 */ }
+  return ''
 }
 
 function makeActions(ctx, dataDir, hooks = {}) {
@@ -3225,6 +3319,49 @@ function makeActions(ctx, dataDir, hooks = {}) {
       const newest = newestFileIn(path)
       let pkgMtime = 0
       try { pkgMtime = statSync(join(path, 'package.json')).mtimeMs } catch { /* 忽略 */ }
+      const issues = []
+      // client.js 模块 id 是否等于包名（0.3 的客户端模块按包名查找）
+      try {
+        const client = readFileSync(join(path, 'client.js'), 'utf8')
+        const match = /__ModuleLoader__\.load\(\s*\{[\s\S]{0,200}?id\s*:\s*['"]([^'"]+)['"]/.exec(client)
+        if (match && match[1] !== name) {
+          issues.push({ level: 'error', text: 'client.js 的模块 id 是 ' + match[1] + '，与包名 ' + name + ' 不一致；0.3 客户端按包名找模块，会加载不到，改成包名再发版。' })
+        }
+      } catch { /* 没有 client.js 的插件跳过 */ }
+      // cordis.patch.yml 插入行的 name 是否等于包名
+      try {
+        const patch = readFileSync(join(path, 'cordis.patch.yml'), 'utf8')
+        const match = /^\s*name\s*:\s*['"]?([^'"\n#]+)['"]?/m.exec(patch)
+        const patchName = match ? match[1].trim() : ''
+        if (patchName && patchName !== name) {
+          issues.push({ level: 'error', text: 'cordis.patch.yml 里的 name 是 ' + patchName + '，与包名 ' + name + ' 不一致；改成包名再发版。' })
+        }
+      } catch { /* 没有 patch 的插件跳过 */ }
+      // profile 里这个目录的安装名（link 别名）是否等于包名
+      try {
+        const profile = profileSnapshot()
+        const alias = Object.keys(profile.deps).find((key) => {
+          const spec = profile.deps[key]
+          return typeof spec === 'string' && spec.startsWith('link:') && resolve(spec.slice(5)) === path
+        })
+        if (alias && alias !== name) {
+          issues.push({ level: 'warn', text: 'profile 里的安装名是 ' + alias + '，与包名 ' + name + ' 不一致；0.3 客户端模块按包名找，建议重装并把别名对齐真名。' })
+        }
+      } catch { /* 忽略 */ }
+      // engines.dsh 是否覆盖当前 DSH 版本
+      const dshRange = str(isObject(pkg?.engines) ? pkg.engines.dsh : '')
+      const dshVersion = currentDshVersion()
+      if (dshRange && dshVersion && !dshRangeSatisfies(dshRange, dshVersion)) {
+        issues.push({ level: 'warn', text: 'engines.dsh = ' + dshRange + '，当前 DSH 是 ' + dshVersion + '，不在范围内；插件会被判不兼容，改成兼容当前版本（保留旧段）再发版。' })
+      }
+      // package.json files 白名单里是否混进数据层
+      if (Array.isArray(pkg?.files)) {
+        for (const item of pkg.files) {
+          if (/^(data\/|.*\.(sqlite3?|db)$|state\.json|theory\.json|ai\.json|local-templates\.json|.*\.jsonl)/i.test(String(item))) {
+            issues.push({ level: 'error', text: 'package.json 的 files 白名单包含数据层：' + String(item) + '；npm 包会把它带上，应该移掉。' })
+          }
+        }
+      }
       return {
         state,
         result: {
@@ -3235,7 +3372,8 @@ function makeActions(ctx, dataDir, hooks = {}) {
           codeNewer: Boolean(newest.mtime && pkgMtime && newest.mtime > pkgMtime + 1000),
           newestFile: newest.file,
           newestAt: newest.mtime ? new Date(newest.mtime).toISOString() : '',
-          nextVersion: bumpPatchVersion(version)
+          nextVersion: bumpPatchVersion(version),
+          issues
         }
       }
     },
@@ -3388,7 +3526,9 @@ function makeActions(ctx, dataDir, hooks = {}) {
           out = { ok: false, output: 'npm publish 没跑起来：' + String(error?.message ?? error) }
         }
         if (out.ok) {
-          result.npm = { ok: true, skipped: false, output: out.output, view: out.view }
+          result.npm = out.skipped
+            ? { ok: true, skipped: true, note: 'npm 上已经存在这个版本，跳过', output: out.output }
+            : { ok: true, skipped: false, output: out.output, view: out.view }
           state.credentials = Object.assign({}, state.credentials, {
             lastPublish: `${name}@${version} @ ${now()}`
           })
