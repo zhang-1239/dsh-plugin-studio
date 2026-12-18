@@ -39,6 +39,7 @@ function republishJobSummary() {
   if (!republishJob) return null
   return {
     running: republishJob.running,
+    phase: republishJob.phase || '',
     path: republishJob.path,
     name: republishJob.name,
     version: republishJob.version,

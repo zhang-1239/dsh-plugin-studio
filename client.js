@@ -767,7 +767,8 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
           try {
             const res = await post('republishStatus', {})
             const job = res && res.result && res.result.job
-            if (!job || job.running) return
+            if (job && job.running) { await load(); return }
+            if (!job) return
             setRepublishPoll(false)
             if (job.error) {
               setRunResult({ title: '发布失败', ok: false, text: job.error })
@@ -1294,7 +1295,7 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                   h('div', null, plugin.version),
                   categoryZh ? h('div', { className: 'ps-hint' }, categoryZh) : null
                 ),
-                h('td', null, repub && repub.phase !== 'github'
+                h('td', null, repub && repub.phase === 'npm'
                   ? h('span', { className: 'ps-ico unknown', title: '正在发布 npm…（后台任务，完成会弹结果）' }, '…')
                   : plugin.npmPublished == null
                   ? h('span', { className: 'ps-ico unknown', title: '还没查过 npm；点「安装量」表头的 ⟳ 或下面「刷新安装量」' }, '?')
@@ -1429,25 +1430,18 @@ details.ps-ref > summary { cursor:pointer; font-size:12.5px; font-weight:600; co
                     records.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
                     const latestNpm = data && data.npm && data.npm.latest
                     const latestNpmAt = data && data.npm && data.npm.recent && data.npm.recent.length ? data.npm.recent[0].at : ''
-                    const ghLatest = data && data.github && data.github.length ? data.github[0] : null
+                    const latestRecord = records.length ? records[0] : null
                     const loading = Boolean(info && info.loading)
                     const failed = Boolean(info && info.error)
                     return [
                       h('div', { key: 'release-latest', className: 'ps-row' },
-                        h('span', { className: 'ps-label' }, '最近发布时间'),
+                        h('span', { className: 'ps-label' }, '最近发布'),
                         h('span', { className: 'ps-hint' },
                           loading ? '查询中…'
                             : failed ? '查询失败：' + info.error
-                              : !data ? '—'
-                                : 'npm ' + (latestNpm || '—') + (latestNpmAt ? ' · ' + fmt(latestNpmAt) : '') + '；GitHub ' + (ghLatest ? ghLatest.sha + (ghLatest.at ? ' · ' + fmt(ghLatest.at) : '') : '—'))),
-                      h('div', { key: 'release-history', className: 'ps-row' },
-                        h('span', { className: 'ps-label' }, '最近发布记录'),
-                        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
-                          loading ? h('span', { className: 'ps-hint' }, '查询中…')
-                            : failed ? h('span', { className: 'ps-hint' }, '查询失败：' + info.error)
-                              : records.length
-                                ? records.slice(0, 8).map((row, index) => h('span', { key: index, className: 'ps-hint', style: { fontSize: 12 } }, row.text + (row.at ? ' · ' + fmt(row.at) : '')))
-                                : h('span', { className: 'ps-hint' }, '还没有发布记录')))
+                              : latestRecord
+                                ? latestRecord.text + (latestRecord.at ? ' · ' + fmt(latestRecord.at) : '')
+                                : '—'))
                     ]
                   })(),
                   h('div', { className: 'ps-row' },
